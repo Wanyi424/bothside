@@ -1,0 +1,218 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+html.theme-fading,
+html.theme-fading *,
+html.theme-fading *::before,
+html.theme-fading *::after {
+  transition: background-color 0.35s var(--ease), border-color 0.35s var(--ease), color 0.35s var(--ease), fill 0.35s var(--ease) !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+  background-color: var(--bg);
+  /* 技术图纸一样的点阵底纹 */
+  background-image: radial-gradient(var(--bg-grid) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+code,
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  letter-spacing: -0.01em;
+}
+
+code {
+  padding: 0.08em 0.38em;
+  border-radius: 5px;
+  background: var(--sunk);
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: var(--signal-glow);
+}
+
+/* 页面本身不显示浏览器自带的滚动条（它占宽度，出现、消失时整页会抖），
+   换成 PageScrollbar 画的浮动滚动条。 */
+html {
+  scrollbar-width: none;
+}
+html::-webkit-scrollbar {
+  display: none;
+}
+/* 页面里的滚动区域（对话框、侧边面板、终端、文件夹列表）：细滚动条，并始终预留它的位置，
+   内容不会因为滚动条出现而左右挤动。 */
+.modal__body,
+.sheet__body,
+.term__body,
+.pane__list,
+.menu__list {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+.term__body {
+  scrollbar-color: #3a463f transparent;
+}
+
+.page-scrollbar {
+  position: fixed;
+  top: 4px;
+  right: 0;
+  bottom: 4px;
+  z-index: 70;
+  width: 14px;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.page-scrollbar.is-active {
+  opacity: 1;
+  transition-duration: 0.1s;
+}
+.page-scrollbar__thumb {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  width: 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 32%, transparent);
+  cursor: default;
+  transition: width 0.15s var(--ease), right 0.15s var(--ease), background 0.15s;
+  will-change: transform;
+}
+.page-scrollbar:hover .page-scrollbar__thumb,
+.page-scrollbar.is-dragging .page-scrollbar__thumb {
+  right: 2px;
+  width: 9px;
+  background: color-mix(in srgb, var(--ink) 50%, transparent);
+}
+@media (hover: none) {
+  .page-scrollbar {
+    pointer-events: none;
+  }
+}
+
+.muted {
+  color: var(--ink-2);
+}
+.small {
+  font-size: 12.5px;
+}
+.error-text {
+  color: var(--red-text);
+}
+.multiline {
+  white-space: pre-wrap;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes ring-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--tone-glow, var(--signal-glow));
+  }
+  100% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+@keyframes spin-angle {
+  to {
+    --angle: 360deg;
+  }
+}
+
+/* 悬停说明：data-tip 属性。稍等片刻才出现，不打扰。 */
+:where([data-tip]) {
+  position: relative;
+}
+:where([data-tip])::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  width: max-content;
+  max-width: 280px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--bg);
+  font: 500 12px/1.4 var(--font-sans);
+  letter-spacing: 0;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.15s, transform 0.15s;
+}
+:where([data-tip]:not([data-tip=''])):hover::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition-delay: 0.45s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .spin {
+    animation: spin 0.9s linear infinite !important;
+  }
+}

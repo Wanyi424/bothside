@@ -1,0 +1,177 @@
+// Package remote 通过 Windows 自带的 ssh.exe 在另一台电脑（Mac）上执行命令。
+// 使用系统的 ssh 程序，是为了和 Mutagen 共用同一套 SSH 配置（别名、密钥、已知主机）。
+package remote
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"bothside/internal/proc"
+)
+
+// SSH 代表系统的 ssh 程序。
+type SSH struct {
+	exe string
+}
+
+// FindSSH 查找 ssh 程序。Windows 上优先用系统自带的 OpenSSH 客户端。
+func FindSSH() (*SSH, error) {
+	if runtime.GOOS == "windows" {
+		p := filepath.Join(os.Getenv("SystemRoot"), "System32", "OpenSSH", "ssh.exe")
+		if _, err := os.Stat(p); err == nil {
+			return &SSH{exe: p}, nil
+		}
+	}
+	p, err := exec.LookPath("ssh")
+	if err != nil {
+		return nil, errors.New("找不到 ssh 程序。请在 Windows 设置的\"可选功能\"里安装\"OpenSSH 客户端\"")
+	}
+	return &SSH{exe: p}, nil
+}
+
+// Path 返回 ssh 程序的位置。
+func (s *SSH) Path() string { return s.exe }
+
+// RunError 是远程命令失败时的详细信息。
+type RunError struct {
+	// ExitCode 为 255 表示 SSH 本身连接或登录失败；其他值是远程脚本的退出码。
+	ExitCode int
+	Stderr   string
+	Err      error
+}
+
+func (e *RunError) Error() string {
+	msg := strings.TrimSpace(e.Stderr)
+	if msg == "" {
+		msg = e.Err.Error()
+	}
+	if hint := ErrorHint(msg); hint != "" {
+		return hint + "（原始信息：" + msg + "）"
+	}
+	return msg
+}
+
+func (e *RunError) Unwrap() error { return e.Err }
+
+// SSHFailed 表示失败发生在 SSH 连接或登录阶段，远程脚本根本没有运行。
+func (e *RunError) SSHFailed() bool { return e.ExitCode == 255 }
+
+// Run 在 host（SSH 别名）指向的电脑上用 sh 执行 script，args 依次作为 $1、$2…… 传入。
+// 脚本通过标准输入传过去（sh -s），命令行上只有加了引号的参数：多行脚本不必经过
+// Windows 命令行的转义，路径里有空格或特殊字符也不会出问题。
+func (s *SSH) Run(ctx context.Context, host, script string, args ...string) ([]byte, error) {
+	remote := "sh -s"
+	if len(args) > 0 {
+		remote += " --"
+		for _, a := range args {
+			remote += " " + ShellQuote(a)
+		}
+	}
+	sshArgs := []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, remote}
+
+	var stdout, stderr bytes.Buffer
+	cmd := proc.Command(ctx, s.exe, sshArgs...)
+	cmd.Stdin = strings.NewReader(script + "\n")
+	cmd.Script = script
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		code := -1
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			code = exitErr.ExitCode()
+		}
+		return stdout.Bytes(), &RunError{ExitCode: code, Stderr: stderr.String(), Err: err}
+	}
+	return stdout.Bytes(), nil
+}
+
+// RemoteCommand 生成交给远程 shell 执行的一条命令：sh -c '脚本' sh '参数1' '参数2' ……
+// 用于 bothside 内置的 SSH 连接（不经过 Windows 命令行）。
+func RemoteCommand(script string, args ...string) string {
+	var b strings.Builder
+	b.WriteString("sh -c ")
+	b.WriteString(ShellQuote(script))
+	b.WriteString(" sh")
+	for _, a := range args {
+		b.WriteByte(' ')
+		b.WriteString(ShellQuote(a))
+	}
+	return b.String()
+}
+
+// ShellQuote 用单引号包住字符串，使远程 shell 原样接收。字符串里的单引号写成 '\”。
+func ShellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// Ping 检查能否通过 SSH 免密登录到 host。
+func (s *SSH) Ping(ctx context.Context, host string) error {
+	out, err := s.Run(ctx, host, "echo ok")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(out)) != "ok" {
+		return fmt.Errorf("登录成功，但返回内容不对：%q", string(out))
+	}
+	return nil
+}
+
+// PingFrom 先登录 via（Mac），再从那里登录 target（Mac 上指向 Windows 的别名），检查反向链路。
+func (s *SSH) PingFrom(ctx context.Context, via, target string) error {
+	out, err := s.Run(ctx, via, `ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$1" echo ok`, target)
+	if err != nil {
+		var re *RunError
+		if errors.As(err, &re) && !re.SSHFailed() {
+			// 第一段（Windows → Mac）是通的，失败的是 Mac → Windows 这一段。
+			return fmt.Errorf("Mac 登录 Windows 失败：%w", err)
+		}
+		return fmt.Errorf("无法先登录到 Mac，反向链路无法检测：%w", err)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(string(out)), "ok") {
+		return fmt.Errorf("登录成功，但返回内容不对：%q", string(out))
+	}
+	return nil
+}
+
+// ErrorHint 根据 SSH 或 Mutagen 的英文错误信息给出中文说明。认不出的返回空字符串。
+func ErrorHint(message string) string {
+	e := strings.ToLower(message)
+	switch {
+	case e == "":
+		return ""
+	case containsAny(e, "permission denied (publickey", "too many authentication failures"):
+		return "SSH 登录被拒绝：对方没有接受这台电脑的密钥。"
+	case containsAny(e, "host key verification failed", "remote host identification has changed"):
+		return "对方的主机身份和之前记录的不一致。如果对方重装过系统，需要重新确认它的身份。"
+	case containsAny(e, "could not resolve hostname", "no such host"):
+		return "找不到对方的地址。请检查 SSH 别名的配置，以及 Tailscale 是否在线。"
+	case containsAny(e, "connection refused"):
+		return "对方拒绝了连接。可能对方没有开启 SSH 服务（Mac 上叫\"远程登录\"）。"
+	case containsAny(e, "timed out", "i/o timeout"):
+		return "连接超时。可能对方在睡眠或不在线，或者 Tailscale 没有连接。"
+	case containsAny(e, "unexpected eof", "connection reset", "broken pipe", "unable to receive poll response",
+		"connection closed by"):
+		return "与对方的连接中断了。可能对方进入了睡眠、断网，或者 Tailscale 没有连接。"
+	case containsAny(e, "operation not permitted"):
+		return "Mac 拒绝访问这个位置。如果是\"文稿\"\"桌面\"\"下载\"等文件夹，需要在 Mac 的\"远程登录\"设置里开启\"允许远程用户完全磁盘访问\"。"
+	default:
+		return ""
+	}
+}
+
+func containsAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}

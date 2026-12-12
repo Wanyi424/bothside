@@ -1,0 +1,149 @@
+/* 设计变量。气质：精密仪器 + 技术图纸。浅色是暖白纸面上的墨线，深色是夜里亮着的信号灯。
+   深浅色由 <html data-theme> 决定（theme.ts）。 */
+@property --angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+:root {
+  color-scheme: light;
+  --font-display: 'Bricolage Grotesque Variable', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'Microsoft YaHei UI', monospace;
+
+  --bg: #f1f0eb;
+  --bg-grid: rgba(17, 21, 19, 0.085);
+  --paper: #fbfaf7;
+  --paper-2: #ffffff;
+  --sunk: #e7e6e0;
+  --line: rgba(17, 21, 19, 0.1);
+  --line-2: rgba(17, 21, 19, 0.18);
+  /* 输入框、勾选框等控件的边框：和背景的对比度不低于 3:1（WCAG 1.4.11） */
+  --border: #7b827e;
+  --ink: #0f1412;
+  --ink-2: #454e4a;
+  /* 次要文字：在所有底色上不低于 4.5:1 */
+  --ink-3: #5f6763;
+
+  /* 图形用的状态色（线条、圆点、图标，不低于 3:1） */
+  --signal: #0e9a55;
+  --signal-soft: rgba(14, 154, 85, 0.12);
+  --signal-glow: rgba(14, 154, 85, 0.32);
+  --flow: #2c69f0;
+  --flow-soft: rgba(44, 105, 240, 0.12);
+  --slate: #66768b;
+  --slate-soft: rgba(102, 118, 139, 0.14);
+  --amber: #c27400;
+  --amber-soft: rgba(194, 116, 0, 0.13);
+  --red: #d6382d;
+  --red-soft: rgba(214, 56, 45, 0.11);
+  /* 文字用的状态色（不低于 4.5:1，状态标签的浅底上也一样） */
+  --signal-text: #0a7440;
+  --flow-text: #1f53c4;
+  --slate-text: #4f5e72;
+  --amber-text: #8a5000;
+  --red-text: #b42f26;
+  --on-signal: #ffffff;
+  --on-red: #ffffff;
+
+  --logo-a: #0e9a55;
+  --logo-b: #8fd6ae;
+
+  --term-bg: #0c110f;
+  --term-line: rgba(255, 255, 255, 0.07);
+  --term-text: #d4ddd7;
+  --term-dim: #6a776f;
+  --term-cmd: #7fe0ab;
+  --term-in: #9cb6cc;
+  --term-err: #ff958a;
+  --term-warn: #f3c46b;
+
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --shadow-1: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 1px 2px rgba(17, 21, 19, 0.05), 0 4px 12px -6px rgba(17, 21, 19, 0.12);
+  --shadow-2: 0 1px 2px rgba(17, 21, 19, 0.05), 0 14px 34px -14px rgba(17, 21, 19, 0.28);
+  --shadow-3: 0 30px 80px -24px rgba(17, 21, 19, 0.45), 0 2px 8px rgba(17, 21, 19, 0.08);
+
+  --spine: 210px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0a0d0c;
+  --bg-grid: rgba(255, 255, 255, 0.05);
+  --paper: #121816;
+  --paper-2: #182019;
+  --sunk: #0d1210;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-2: rgba(255, 255, 255, 0.17);
+  --border: #6d7a73;
+  --ink: #e9efeb;
+  --ink-2: #a9b4ae;
+  --ink-3: #8a968f;
+
+  --signal: #33d17e;
+  --signal-soft: rgba(51, 209, 126, 0.13);
+  --signal-glow: rgba(51, 209, 126, 0.42);
+  --flow: #6f9dff;
+  --flow-soft: rgba(111, 157, 255, 0.15);
+  --slate: #8d9db3;
+  --slate-soft: rgba(141, 157, 179, 0.15);
+  --amber: #f2b13b;
+  --amber-soft: rgba(242, 177, 59, 0.14);
+  --red: #ff6a5c;
+  --red-soft: rgba(255, 106, 92, 0.14);
+  --signal-text: #4fdc90;
+  --flow-text: #86adff;
+  --slate-text: #a3b2c6;
+  --amber-text: #f5b94e;
+  --red-text: #ff7b6e;
+  --on-signal: #04140b;
+  --on-red: #2a0703;
+
+  --logo-a: #33d17e;
+  --logo-b: #1c6b44;
+
+  --term-bg: #060807;
+
+  --shadow-1: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px -16px rgba(0, 0, 0, 0.75);
+  --shadow-3: 0 30px 80px -20px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+/* 状态色：组件上按状态加 xxx--ok / --sync / --warn / --error 等类名，内部统一用
+   --tone（图形）、--tone-soft（浅底）、--tone-text（文字）。 */
+[class*='--ok'] {
+  --tone: var(--signal);
+  --tone-soft: var(--signal-soft);
+  --tone-text: var(--signal-text);
+}
+[class*='--sync'] {
+  --tone: var(--flow);
+  --tone-soft: var(--flow-soft);
+  --tone-text: var(--flow-text);
+}
+[class*='--wait'],
+[class*='--off'] {
+  --tone: var(--slate);
+  --tone-soft: var(--slate-soft);
+  --tone-text: var(--slate-text);
+}
+[class*='--warn'] {
+  --tone: var(--amber);
+  --tone-soft: var(--amber-soft);
+  --tone-text: var(--amber-text);
+}
+[class*='--error'] {
+  --tone: var(--red);
+  --tone-soft: var(--red-soft);
+  --tone-text: var(--red-text);
+}
+[class*='--muted'] {
+  --tone: var(--ink-3);
+  --tone-soft: rgba(127, 127, 127, 0.13);
+  --tone-text: var(--ink-2);
+}

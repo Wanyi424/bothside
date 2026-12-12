@@ -1,0 +1,420 @@
+/* ---- 共享详情：把一条线放大 ---- */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.detail__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 10px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.back:hover {
+  background: var(--sunk);
+  color: var(--ink);
+}
+.detail__placeholder,
+.gone {
+  padding: 40px;
+  border-radius: 20px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.gone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: var(--ink-2);
+}
+
+:where(.span) {
+  --tone: var(--ink-3);
+}
+.detail__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -4px 0 2px;
+}
+.detail__title {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 740;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 顶部：Windows 路径 —— 状态 —— Mac 路径 */
+.span {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 26px 28px 24px;
+  border-radius: 24px;
+  background: radial-gradient(50% 90% at 50% 0%, color-mix(in srgb, var(--tone) 9%, transparent), transparent 70%), var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-2);
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.side--mac {
+  align-items: flex-end;
+  text-align: right;
+}
+.side__os {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.side__conn {
+  margin-left: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--sunk);
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 650;
+}
+.side__conn.is-on {
+  background: var(--signal-soft);
+  color: var(--signal-text);
+}
+/* 路径这一行和中间圆圈的中心对齐，连线正好指向它 */
+.side__path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 34px;
+  margin-top: 2px;
+}
+.side--mac .side__path {
+  flex-direction: row-reverse;
+}
+.side__path-text {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+.side__parent {
+  color: var(--ink-3);
+}
+.side__leaf {
+  color: var(--ink);
+  font-weight: 700;
+}
+.copy-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-2);
+  color: var(--ink-3);
+  cursor: copy;
+  transition: color 0.15s, border-color 0.15s;
+}
+.copy-btn:hover {
+  color: var(--ink);
+  border-color: var(--line-2);
+}
+.copy-btn.is-done {
+  color: var(--signal);
+  border-color: var(--signal);
+}
+.side__stats {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.side--mac .side__stats {
+  justify-content: flex-end;
+}
+.stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.stat b {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.stat span {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.side__staging {
+  color: var(--flow-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.span__center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+/* 圆圈中心在 22 + 10 + 17 = 49px 处，和两侧路径行的中心一致 */
+.span__axis {
+  display: flex;
+  align-items: center;
+  width: calc(100% + 16px);
+  margin-top: 12px;
+}
+.span__wire {
+  flex: 1;
+  height: 2px;
+  background: color-mix(in srgb, var(--tone) 55%, transparent);
+}
+.span--flowing .span__wire {
+  height: 8px;
+  background: radial-gradient(circle, var(--flow) 0 2px, transparent 2.6px) 0 50% / 18px 8px repeat-x;
+  animation: flow-r 0.9s linear infinite;
+}
+.span--flowing .span__wire--r {
+  animation-name: flow-l;
+}
+.span--mac-down .span__wire--r {
+  background: repeating-linear-gradient(90deg, var(--slate) 0 5px, transparent 5px 10px);
+}
+.span__node {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 74px;
+  height: 74px;
+  margin: 0 12px;
+  border-radius: 50%;
+  background: var(--paper-2);
+  border: 1.5px solid var(--tone);
+  color: var(--tone);
+  box-shadow: 0 0 0 6px var(--tone-soft), 0 14px 36px -16px var(--tone);
+}
+/* 外圈只在同步、连接进行中才出现并转动；静止状态不加多余的动效 */
+.span__ring {
+  position: absolute;
+  inset: -11px;
+  border-radius: 50%;
+  opacity: 0;
+}
+.span--busy .span__ring {
+  opacity: 1;
+  padding: 2px;
+  background: conic-gradient(from var(--angle), transparent 0deg, var(--tone) 90deg, transparent 180deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: spin-angle 1.6s linear infinite;
+}
+.span__icon {
+  display: grid;
+  place-items: center;
+}
+.span--flowing .span__icon svg {
+  animation: spin 2.4s linear infinite;
+}
+.span__label {
+  margin-top: 6px;
+  color: var(--tone-text, var(--tone));
+  font-weight: 700;
+  font-size: 15px;
+}
+.span__progress {
+  width: 140px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--flow-soft);
+  overflow: hidden;
+}
+.span__progress span {
+  display: block;
+  height: 100%;
+  background: var(--flow);
+}
+.span__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.detail__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: 20px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-1);
+}
+.section--wide {
+  grid-column: 1 / -1;
+}
+.section--warn {
+  border-color: color-mix(in srgb, var(--amber) 35%, var(--line));
+  background: linear-gradient(var(--amber-soft), transparent 120px), var(--paper);
+}
+.section__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.section--warn .section__title {
+  color: var(--amber-text);
+}
+.section__count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  letter-spacing: 0;
+}
+.section__lead {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.row--stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.row__main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  word-break: break-all;
+}
+.row__side {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--sunk);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ignore {
+  display: flex;
+  flex-direction: column;
+}
+.ignore > .check {
+  margin-top: 12px;
+}
+/* 收起动画只改高度：上边距放在内层，收到 0 时不会残留一截空隙再跳没 */
+.ignore__save {
+  overflow: hidden;
+}
+.ignore__save-inner {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 14px;
+}
+.ignore__save-inner .muted {
+  margin-right: auto;
+}
+
+@media (max-width: 900px) {
+  .span {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding: 20px;
+  }
+  .span__center {
+    order: -1;
+  }
+  .side--mac {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .side--mac .side__path {
+    flex-direction: row;
+  }
+  .side--mac .side__stats {
+    justify-content: flex-start;
+  }
+  .span__wire {
+    display: none;
+  }
+  .detail__title {
+    font-size: 26px;
+  }
+  .detail__grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,236 @@
+package wizard
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"bothside/internal/config"
+	"bothside/internal/elevated"
+	"bothside/internal/ops"
+	"bothside/internal/system"
+)
+
+// ---- 第 7 步：Windows 的 SSH 服务和防火墙（需要管理员权限）----
+
+// WindowsSSHData 是第 7 步的检测结果，页面据此显示每一项是否已完成。
+type WindowsSSHData struct {
+	SSHD          system.Service `json:"sshd"`
+	KeyAuthorized bool           `json:"keyAuthorized"`
+	// SSHRule：restricted 已只允许 Mac；broad 允许更多地址（收紧前要先问用户）；
+	// disabled 规则被停用；missing 没有规则。
+	SSHRule       string   `json:"sshRule"`
+	SSHRuleRemote []string `json:"sshRuleRemote"`
+	PanelRuleOK   bool     `json:"panelRuleOk"`
+	// PanelRuleProblem 说明控制面板规则哪里不对（规则存在但不符合要求时）。
+	PanelRuleProblem string `json:"panelRuleProblem,omitempty"`
+	DefaultShell     string `json:"defaultShell"`
+	MacIP            string `json:"macIp"`
+	Port             int    `json:"port"`
+}
+
+const keyProbeScript = `ssh -n -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -i "$3" "$1@$2" echo ok 2>/dev/null | grep -q ok && echo yes || echo no`
+
+// LocalStatus 返回这台 Windows 上 SSH 服务和防火墙的现状。只读本机信息、不登录 Mac，很快，供连接页显示。
+func (w *Wizard) LocalStatus(ctx context.Context) (WindowsSSHData, error) {
+	return w.inspectLocal(ctx, w.Store.Get())
+}
+
+func (w *Wizard) inspectWindowsSSH(ctx context.Context, cfg config.Config) (WindowsSSHData, error) {
+	d, err := w.inspectLocal(ctx, cfg)
+	if err != nil {
+		return d, err
+	}
+	// 从 Mac 用 Mac 端的密钥试登录一次，确认 Mac 的公钥已经被这台 Windows 授权。
+	if d.SSHD.Running {
+		ops.From(ctx).Log(ops.KindInfo, "从 Mac 用密钥试登录这台 Windows：")
+		out, err := w.SSH.Run(ctx, cfg.Mac.SSHAlias, keyProbeScript, cfg.Windows.User, cfg.Windows.TailscaleIP, cfg.Windows.MacSideKey)
+		if err != nil {
+			return d, fmt.Errorf("无法从 Mac 测试登录 Windows：%w", err)
+		}
+		d.KeyAuthorized = strings.TrimSpace(string(out)) == "yes"
+	}
+	return d, nil
+}
+
+func (w *Wizard) inspectLocal(ctx context.Context, cfg config.Config) (WindowsSSHData, error) {
+	d := WindowsSSHData{
+		SSHD:         w.System.SSHD(),
+		DefaultShell: w.System.DefaultShell(),
+		MacIP:        cfg.Mac.TailscaleIP,
+		Port:         w.Port,
+	}
+	log := ops.From(ctx)
+	log.Log(ops.KindInfo, fmt.Sprintf("Windows SSH 服务：已安装 %s，开机自动启动 %s，正在运行 %s",
+		yesNo(d.SSHD.Installed), yesNo(d.SSHD.Automatic), yesNo(d.SSHD.Running)))
+	fw, err := w.System.Firewall(ctx)
+	if err != nil {
+		return d, err
+	}
+	d.SSHRuleRemote = fw.SSH.Remote
+	switch {
+	case !fw.SSH.Exists:
+		d.SSHRule = "missing"
+	case !fw.SSH.Enabled:
+		d.SSHRule = "disabled"
+	case onlyAddress(fw.SSH.Remote, cfg.Mac.TailscaleIP):
+		d.SSHRule = "restricted"
+	default:
+		d.SSHRule = "broad"
+	}
+	d.PanelRuleProblem = panelRuleProblem(fw.Panel, cfg.Mac.TailscaleIP, w.Port, w.Exe)
+	d.PanelRuleOK = fw.Panel.Exists && d.PanelRuleProblem == ""
+	return d, nil
+}
+
+// panelRuleProblem 检查控制面板的防火墙规则：必须启用、只允许 Mac、端口一致，并且绑定的是
+// 正在运行的这个 bothside.exe（规则只对它绑定的程序生效，换了安装位置就不起作用了）。
+func panelRuleProblem(r system.FirewallRule, macIP string, port int, exe string) string {
+	switch {
+	case !r.Exists:
+		return ""
+	case !r.Enabled:
+		return "规则被停用了"
+	case !onlyAddress(r.Remote, macIP):
+		return "允许访问的地址是 " + strings.Join(r.Remote, "、") + "，不是只有 Mac"
+	case !slices.Contains(r.Ports, strconv.Itoa(port)):
+		return "端口是 " + strings.Join(r.Ports, "、") + "，控制面板现在用的是 " + strconv.Itoa(port)
+	case exe != "" && !strings.EqualFold(filepath.Clean(r.Program), filepath.Clean(exe)):
+		return "规则绑定的程序是 " + r.Program + "，不是现在运行的 " + exe
+	}
+	return ""
+}
+
+func onlyAddress(list []string, ip string) bool {
+	return len(list) == 1 && list[0] == ip
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "是"
+	}
+	return "否"
+}
+
+func (w *Wizard) checkWindowsSSH(ctx context.Context) StepState {
+	cfg := w.Store.Get()
+	if cfg.Windows.MacSideKey == "" {
+		return blocked("请先完成前一项：Mac 端的密钥")
+	}
+	d, err := w.inspectWindowsSSH(ctx, cfg)
+	if err != nil {
+		return StepState{Status: StatusError, Text: "检测失败", Detail: err.Error(), Data: map[string]any{"inspect": d}}
+	}
+	data := map[string]any{"inspect": d}
+	var missing []string
+	if !d.SSHD.Installed {
+		missing = append(missing, "安装 Windows SSH 服务")
+	} else if !d.SSHD.Automatic || !d.SSHD.Running {
+		missing = append(missing, "把 SSH 服务设为开机自动启动并启动")
+	}
+	if !d.KeyAuthorized {
+		missing = append(missing, "授权 Mac 的密钥登录这台 Windows")
+	}
+	switch d.SSHRule {
+	case "missing":
+		missing = append(missing, "新建只允许 Mac 访问的 SSH 防火墙规则")
+	case "disabled":
+		missing = append(missing, "启用 SSH 防火墙规则，并只允许 Mac 访问")
+	case "broad":
+		missing = append(missing, "（可选）收紧 SSH 防火墙规则，只允许 Mac 访问")
+	}
+	if !d.PanelRuleOK {
+		item := fmt.Sprintf("新建控制面板（端口 %d）只允许 Mac 访问的防火墙规则", w.Port)
+		if d.PanelRuleProblem != "" {
+			item = fmt.Sprintf("更新控制面板（端口 %d）的防火墙规则：%s", w.Port, d.PanelRuleProblem)
+		}
+		missing = append(missing, item)
+	}
+	data["missing"] = missing
+	if len(missing) == 0 {
+		return done("SSH 服务和防火墙都已配置好", data)
+	}
+	if len(missing) == 1 && d.SSHRule == "broad" {
+		return done("SSH 服务和防火墙已可以使用；SSH 防火墙规则允许的地址比 Mac 多，可以选择收紧", data)
+	}
+	return todo("需要以管理员身份完成以下设置", "点\"执行\"后 Windows 会弹出一次管理员确认框。安装 SSH 服务可能需要几分钟。", data)
+}
+
+func (w *Wizard) runWindowsSSH(ctx context.Context, input json.RawMessage) error {
+	var in struct {
+		// TightenSSH：现有 SSH 防火墙规则允许更多地址时，用户同意收紧才收紧。
+		TightenSSH bool `json:"tightenSsh"`
+		// DefaultShell：keep 不改，cmd 或 powershell。
+		DefaultShell string `json:"defaultShell"`
+	}
+	if err := decode(input, &in); err != nil {
+		return err
+	}
+	cfg := w.Store.Get()
+	if cfg.Windows.MacSideKey == "" {
+		return inputErr("请先完成前一项：Mac 端的密钥")
+	}
+	log := ops.From(ctx)
+	log.Step("检查 SSH 服务和防火墙的现状")
+	d, err := w.inspectWindowsSSH(ctx, cfg)
+	if err != nil && !d.SSHD.Installed {
+		// SSH 服务还没安装时，从 Mac 试登录必然失败，不影响继续。
+		err = nil
+	}
+	if err != nil {
+		return err
+	}
+	user, err := w.System.User()
+	if err != nil {
+		return err
+	}
+
+	task := elevated.Task{
+		UserSID:          user.SID,
+		UserHome:         user.Home,
+		InstallSSHServer: !d.SSHD.Installed,
+		ConfigureSSHD:    !d.SSHD.Installed || !d.SSHD.Automatic || !d.SSHD.Running,
+		MacIP:            cfg.Mac.TailscaleIP,
+	}
+	if !d.KeyAuthorized {
+		log.Step("读取 Mac 上的公钥")
+		out, err := w.SSH.Run(ctx, cfg.Mac.SSHAlias, `cat "$1.pub"`, cfg.Windows.MacSideKey)
+		if err != nil {
+			return fmt.Errorf("读取 Mac 上的公钥失败：%w", err)
+		}
+		task.MacPublicKey = strings.TrimSpace(string(out))
+	}
+	if d.SSHRule == "missing" || d.SSHRule == "disabled" || (d.SSHRule == "broad" && in.TightenSSH) {
+		task.SSHRule = "restrict"
+	}
+	if !d.PanelRuleOK {
+		task.PanelRule = &elevated.PanelRule{Port: w.Port, Program: w.Exe}
+	}
+	if in.DefaultShell == "cmd" || in.DefaultShell == "powershell" {
+		task.DefaultShell = in.DefaultShell
+	}
+	if !task.InstallSSHServer && !task.ConfigureSSHD && task.MacPublicKey == "" && task.SSHRule == "" &&
+		task.PanelRule == nil && task.DefaultShell == "" {
+		log.Log(ops.KindInfo, "所有设置都已经是要求的状态，不需要管理员操作")
+		return nil
+	}
+
+	log.Step("等待你在 Windows 上点「是」（管理员确认）")
+	result, err := w.System.Elevate(ctx, task)
+	if err != nil {
+		return err
+	}
+	if failed := result.Failed(); len(failed) > 0 {
+		var msgs []string
+		for _, f := range failed {
+			msgs = append(msgs, f.Name+"："+f.Message)
+		}
+		return errors.New("以下操作没有成功：\n" + strings.Join(msgs, "\n"))
+	}
+	return nil
+}

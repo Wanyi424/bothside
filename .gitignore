@@ -1,0 +1,6 @@
+/build/
+/web/node_modules/
+/web/dist/*
+!/web/dist/.gitkeep
+/cmd/bothside-setup/payload/
+/third_party/

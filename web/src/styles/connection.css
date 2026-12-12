@@ -1,0 +1,266 @@
+/* ---- 连接页：两台电脑 + 两条方向轨道 ---- */
+.connection {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.link-map {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 220px;
+  align-items: center;
+  gap: 8px;
+  padding: 30px 28px;
+  border-radius: 28px;
+  background: radial-gradient(60% 100% at 50% 0%, var(--signal-soft), transparent 70%), var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-2);
+}
+.machine {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  min-width: 0;
+}
+.machine__screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  margin-bottom: 6px;
+  border-radius: 26px;
+  background: linear-gradient(160deg, var(--paper-2), var(--sunk));
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-1);
+}
+.machine__led {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.machine__screen.is-online {
+  color: var(--ink);
+}
+.machine__screen.is-online .machine__led {
+  background: var(--signal);
+  box-shadow: 0 0 12px var(--signal-glow);
+  animation: breathe 2.6s ease-in-out infinite;
+}
+.machine__name {
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 720;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.machine__offline {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--amber-text);
+}
+
+/* 两条方向轨道：上面 Windows → Mac，下面 Mac → Windows */
+.tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  padding: 0 8px;
+}
+:where(.track) {
+  --tone: var(--ink-3);
+}
+.track--ok {
+  --tone: var(--signal);
+}
+.track--warning {
+  --tone: var(--amber);
+}
+.track--error {
+  --tone: var(--red);
+}
+.track__rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+.track__line {
+  flex: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tone) 70%, transparent);
+}
+.track--error .track__line,
+.track--unconfigured .track__line {
+  background: repeating-linear-gradient(90deg, var(--tone) 0 7px, transparent 7px 13px);
+}
+/* 终点的小圆标：到达那一端是否正常 */
+.track__end {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--tone);
+  color: var(--paper-2);
+  box-shadow: 0 0 0 4px var(--paper);
+  transform: translateY(-50%);
+}
+.track--right .track__end {
+  right: -4px;
+}
+.track--left .track__end {
+  left: -4px;
+}
+.track__end::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-top: 2px solid var(--tone);
+  border-right: 2px solid var(--tone);
+}
+.track--right .track__end::before {
+  right: calc(100% + 6px);
+  transform: translateY(-50%) rotate(45deg);
+}
+.track--left .track__end::before {
+  left: calc(100% + 6px);
+  transform: translateY(-50%) rotate(-135deg);
+}
+.track__cmd {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: calc(100% - 80px);
+  display: flex;
+}
+.track__cmd .copyable {
+  background: var(--paper-2);
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-1);
+}
+.track__none {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+/* 信号沿轨道跑：正常时缓慢，测试时快速 */
+.track__pulse {
+  position: absolute;
+  top: 50%;
+  width: 46px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, transparent, var(--tone), transparent);
+  opacity: 0;
+}
+.track--ok .track__pulse {
+  opacity: 0.85;
+  animation: travel-r 3.4s var(--ease) infinite;
+}
+.track--left.track--ok .track__pulse {
+  animation-name: travel-l;
+}
+.track.is-testing .track__pulse {
+  --tone: var(--flow);
+  opacity: 1;
+  animation: travel-r 0.9s linear infinite;
+}
+.track--left.is-testing .track__pulse {
+  animation-name: travel-l;
+}
+.track.is-testing .track__line {
+  background: color-mix(in srgb, var(--flow) 40%, transparent);
+}
+@keyframes travel-r {
+  from {
+    left: 0%;
+  }
+  to {
+    left: calc(100% - 46px);
+  }
+}
+@keyframes travel-l {
+  from {
+    left: calc(100% - 46px);
+  }
+  to {
+    left: 0%;
+  }
+}
+.track__detail {
+  margin-top: 6px;
+  color: var(--red-text);
+  font-size: 12.5px;
+  text-align: center;
+}
+.tracks__test {
+  display: flex;
+  justify-content: center;
+}
+
+.machine-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 22px;
+  border-radius: 20px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-1);
+}
+.security {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.security .checklist {
+  width: 100%;
+}
+.connection__foot {
+  display: flex;
+  justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .link-map {
+    grid-template-columns: 1fr 1fr;
+    padding: 20px 14px;
+  }
+  .tracks {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .machine-details {
+    grid-template-columns: 1fr;
+  }
+}

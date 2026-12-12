@@ -1,0 +1,99 @@
+package health
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"bothside/internal/config"
+	"bothside/internal/mutagen"
+	"bothside/internal/tailscale"
+)
+
+type fakeLister struct {
+	list []mutagen.Session
+	err  error
+}
+
+func (f fakeLister) List(context.Context) ([]mutagen.Session, error) { return f.list, f.err }
+
+type fakePinger struct{ toMac, fromMac error }
+
+func (f fakePinger) Ping(context.Context, string) error             { return f.toMac }
+func (f fakePinger) PingFrom(context.Context, string, string) error { return f.fromMac }
+
+func store(t *testing.T, fn func(*config.Config)) *config.Store {
+	t.Helper()
+	s, _, err := config.Open(filepath.Join(t.TempDir(), "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fn != nil {
+		if err := s.Update(fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s
+}
+
+func tsStatus(macOnline bool) func(context.Context) (tailscale.Status, error) {
+	return func(context.Context) (tailscale.Status, error) {
+		return tailscale.Status{
+			BackendState: "Running",
+			Self:         tailscale.Peer{DNSName: "laptop.tail.ts.net.", TailscaleIPs: []string{"100.64.0.1"}},
+			Peer:         map[string]tailscale.Peer{"k": {DNSName: "mac.tail.ts.net.", OS: "macOS", Online: macOnline, TailscaleIPs: []string{"100.64.0.2"}}},
+		}, nil
+	}
+}
+
+func TestNotConfigured(t *testing.T) {
+	o := Check(context.Background(), Deps{Store: store(t, nil), Mutagen: fakeLister{}, SSH: fakePinger{}, Tailscale: tsStatus(true)}, false)
+	if o.SetupDone || o.WindowsToMac.State != "unconfigured" || o.MacToWindows.State != "unconfigured" || o.Devices.State != "unconfigured" {
+		t.Errorf("没完成向导时应显示\"还没有配置\"：%+v", o)
+	}
+	if o.SyncService.State != "ok" || o.Shares == nil {
+		t.Errorf("同步服务应正常：%+v", o.SyncService)
+	}
+}
+
+func TestAllGood(t *testing.T) {
+	cfg := func(c *config.Config) {
+		c.Mac.SSHAlias, c.Mac.TailscaleIP, c.Windows.MacSideAlias = "mac-dev", "100.64.0.2", "bothside-win"
+	}
+	conflicted := mutagen.Session{Identifier: "a", Name: "a", Status: "watching", Conflicts: []mutagen.Conflict{{Root: "x"}}}
+	o := Check(context.Background(), Deps{
+		Store: store(t, cfg), Mutagen: fakeLister{list: []mutagen.Session{conflicted}},
+		SSH: fakePinger{}, Tailscale: tsStatus(true),
+	}, true)
+	if !o.SetupDone || o.WindowsToMac.State != "ok" || o.MacToWindows.State != "ok" || o.Devices.State != "ok" {
+		t.Errorf("各项都应正常：%+v", o)
+	}
+	if o.Shares.Total != 1 || o.Shares.Conflicts != 1 {
+		t.Errorf("共享目录概况不对：%+v", o.Shares)
+	}
+}
+
+func TestProblems(t *testing.T) {
+	cfg := func(c *config.Config) {
+		c.Mac.SSHAlias, c.Mac.TailscaleIP, c.Windows.MacSideAlias = "mac-dev", "100.64.0.2", "bothside-win"
+	}
+	o := Check(context.Background(), Deps{
+		Store:     store(t, cfg),
+		Mutagen:   fakeLister{err: errors.Join(mutagen.ErrDaemonNotRunning, errors.New("x"))},
+		SSH:       fakePinger{toMac: errors.New("连接超时"), fromMac: errors.New("x")},
+		Tailscale: tsStatus(false),
+	}, false)
+	if o.SyncService.Action != "start-daemon" || o.Shares != nil {
+		t.Errorf("同步服务没运行时应提供\"启动\"按钮：%+v", o.SyncService)
+	}
+	if o.WindowsToMac.State != "error" || o.Devices.State != "warning" || o.Devices.Text != "Mac 不在线" {
+		t.Errorf("应显示连接问题：%+v / %+v", o.WindowsToMac, o.Devices)
+	}
+
+	o = Check(context.Background(), Deps{Store: store(t, cfg), Mutagen: fakeLister{err: errors.Join(mutagen.ErrVersionMismatch, errors.New("x"))},
+		SSH: fakePinger{}, Tailscale: func(context.Context) (tailscale.Status, error) { return tailscale.Status{}, tailscale.ErrNotInstalled }}, false)
+	if o.SyncService.Action != "restart-daemon" || o.Devices.Text != "没有找到 Tailscale" {
+		t.Errorf("版本不一致和没装 Tailscale 的提示不对：%+v / %+v", o.SyncService, o.Devices)
+	}
+}
