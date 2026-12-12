@@ -82,6 +82,36 @@ func (c *Client) List(ctx context.Context) ([]Session, error) {
 	return list, err
 }
 
+// Monitor 使用与 List 相同的模板，持续接收所有会话的完整快照。
+func (c *Client) Monitor(ctx context.Context, update func([]Session)) error {
+	cmd := proc.Command(ctx, c.exe, "sync", "monitor", "--template", "{{ json . }}{{ println }}")
+	cmd.Env = append(os.Environ(), c.Env...)
+	cmd.Env = append(cmd.Env, "MUTAGEN_DISABLE_AUTOSTART=1")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+	decoder := json.NewDecoder(out)
+	for {
+		var raw json.RawMessage
+		if err := decoder.Decode(&raw); err != nil {
+			return err
+		}
+		list, err := parseList(raw)
+		if err != nil {
+			return err
+		}
+		update(list)
+	}
+}
+
 // Pause 暂停会话。
 func (c *Client) Pause(ctx context.Context, id string) error {
 	_, err := c.run(ctx, false, "sync", "pause", id)

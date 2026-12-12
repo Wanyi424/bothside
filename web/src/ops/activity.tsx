@@ -56,7 +56,7 @@ export async function runOp(
       opts.onSuccess?.()
       toast.success(opts.done ?? `${op.title}：完成`, { label: '查看过程', run: () => openActivity(op.id) })
     } else if (op.status === 'failed') {
-      toast.error(`${op.title}：没有完成`, { label: '查看原因', run: () => openActivity(op.id) })
+      toast.error(op.kind === 'check' && op.error ? op.error : `${op.title}：没有完成`, { label: '查看原因', run: () => openActivity(op.id) })
     }
   })
   return true

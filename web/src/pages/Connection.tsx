@@ -1,9 +1,10 @@
 import { motion } from 'motion/react'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { api, type HealthItem, type SessionInfo, type WindowsSSH } from '../api'
 import { overviewData, settingsData, useOverview, useSettings } from '../data'
 import { formatAgo } from '../format'
 import { useNow } from '../hooks'
+import { useLive } from '../live'
 import { runOp } from '../ops/activity'
 import { href } from '../route'
 import { Button, LinkButton } from '../ui/Button'
@@ -16,24 +17,22 @@ export function Connection({ session }: { session: SessionInfo }) {
   const overview = useOverview()
   const settings = useSettings()
   const now = useNow(true, 5000)
-  const [testing, setTesting] = useState(false)
   const s = settings.data
   const o = overview.data
+  const { ops } = useLive()
+  const testing = !!o?.checking || !!ops?.some((op) => op.kind === 'check' && op.status === 'running')
 
-  const test = async () => {
-    setTesting(true)
+  const test = () => {
     // 不打开活动面板：轨道上的信号就是进度；结束后右上角提示，可以点开看过程。
-    const started = await runOp(api.testConnection, {
+    return runOp(api.testConnection, {
       title: '测试连接',
       done: '连接测试完成',
       quiet: true,
       onFinish: () => {
-        setTesting(false)
         void overviewData.reload()
         void settingsData.reload()
       },
     })
-    if (!started) setTesting(false)
   }
 
   if (!s) {
@@ -118,9 +117,10 @@ function Machine({ side, name, ip, online, offline }: { side: 'windows' | 'mac';
 
 // Track 是一个方向的登录：轨道的颜色和终点的小圆标表示是否正常，轨道中间是可以复制的命令。
 function Track({ dir, item, command, hint, testing }: { dir: 'left' | 'right'; item?: HealthItem; command: string; hint: string; testing: boolean }) {
-  const state = item?.state ?? 'unconfigured'
+  const pending = testing && !item?.state
+  const state = item?.state || 'unconfigured'
   return (
-    <div className={`track track--${dir} track--${state} ${testing ? 'is-testing' : ''}`}>
+    <div className={`track track--${dir} track--${state} ${pending ? 'is-testing' : ''}`}>
       <div className="track__rail">
         <span className="track__line" />
         <span className="track__pulse" />

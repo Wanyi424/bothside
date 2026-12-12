@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, errorText, type OpSnapshot } from '../api'
+import { api, ApiError, errorText, type OpSnapshot } from '../api'
 
 const MAX_LINES = 5000
 
@@ -29,17 +29,37 @@ export function useOp(id: string | null | undefined): { op: OpSnapshot | null; e
       closed = true
       es.close()
     })
-    es.onerror = () => {
-      // 服务端拒绝（比如操作已经不存在）时不会自动重连，改为直接读一次。
-      if (es.readyState === EventSource.CLOSED && !closed) {
-        api
-          .op(id)
-          .then(setOp)
-          .catch((err) => setError(errorText(err)))
+    let timer: number | undefined
+    const needsPoll = () => !closed && es.readyState !== EventSource.OPEN
+    const poll = async () => {
+      if (!needsPoll()) return
+      try {
+        const snapshot = await api.op(id)
+        if (!needsPoll()) return
+        setOp(snapshot)
+        setError('')
+        if (snapshot.status !== 'running') {
+          closed = true
+          es.close()
+          return
+        }
+      } catch (err) {
+        if (needsPoll()) setError(errorText(err))
+        if (err instanceof ApiError && err.status === 404) return
       }
+      if (needsPoll()) timer = window.setTimeout(poll, 3000)
+    }
+    es.onopen = () => {
+      window.clearTimeout(timer)
+      setError('')
+    }
+    es.onerror = () => {
+      window.clearTimeout(timer)
+      if (!closed) timer = window.setTimeout(poll, 1000)
     }
     return () => {
       closed = true
+      window.clearTimeout(timer)
       es.close()
     }
   }, [id])

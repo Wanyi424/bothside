@@ -42,10 +42,11 @@ export function Bridge({ session }: { session: SessionInfo }) {
   const list = sessions.data ?? []
   const macHome = settings.data?.mac.user ? `/Users/${settings.data.mac.user}` : undefined
   const syncing = list.some((v) => v.state === 'syncing')
+  const issue = sessions.error || overview.error || list.find((v) => v.state === 'connecting' || v.state === 'disconnected')?.stateText
 
   return (
     <div className="bridge">
-      <BridgeHead session={session} overview={overview.data} settings={settings.data} syncing={syncing} />
+      <BridgeHead session={session} overview={overview.data} settings={settings.data} syncing={syncing} issue={issue} />
 
       <div className="lanes">
         {sessions.loading && !sessions.data ? (
@@ -55,7 +56,6 @@ export function Bridge({ session }: { session: SessionInfo }) {
         ) : (
           list.map((v, i) => <Lane key={v.id} v={v} index={i} macHome={macHome} local={!session.remote} />)
         )}
-        {sessions.error && !sessions.data && <div className="lanes__error">读取共享目录失败：{sessions.error}</div>}
         <AddLane empty={list.length === 0 && !sessions.loading} disabled={!session.setupDone} onAdd={() => setAdding(true)} index={list.length} />
       </div>
 
@@ -75,7 +75,7 @@ function itemLink(i?: HealthItem): LinkState {
 
 const linkWord: Record<LinkState, string> = { ok: '正常', warn: '需要注意', error: '失败', off: '还没有配置' }
 
-function BridgeHead({ session, overview, settings, syncing }: { session: SessionInfo; overview: Overview | null; settings: Settings | null; syncing: boolean }) {
+function BridgeHead({ session, overview, settings, syncing, issue }: { session: SessionInfo; overview: Overview | null; settings: Settings | null; syncing: boolean; issue?: string }) {
   const now = useNow(true, 5000)
   const macOnline = overview?.devices.state === 'ok'
   const macLink: LinkState = overview?.devices.state === 'warning' ? 'warn' : overview?.devices.state === 'error' ? 'error' : 'ok'
@@ -84,11 +84,12 @@ function BridgeHead({ session, overview, settings, syncing }: { session: Session
   const toWin = macLink !== 'ok' ? macLink : itemLink(overview?.macToWindows)
   const service = overview?.syncService
 
-  const test = () => runOp(api.testConnection, { title: '测试连接', done: '连接测试完成', onSuccess: () => void overviewData.reload() })
+  const test = () => runOp(api.testConnection, { title: '测试连接', done: '连接测试完成', onFinish: () => void overviewData.reload() })
 
   // 中间只说最要紧的一件事，并给出对应的按钮。
   let status: { tone: string; text: string; action?: ReactNode }
-  if (!overview) status = { tone: 'off', text: '正在检测连接…' }
+  if (!overview && issue) status = { tone: 'warn', text: issue }
+  else if (!overview || overview.checking) status = { tone: 'off', text: '正在检测连接…' }
   else if (!session.setupDone)
     status = {
       tone: 'warn',
@@ -145,6 +146,7 @@ function BridgeHead({ session, overview, settings, syncing }: { session: Session
         </LinkButton>
       ),
     }
+  else if (issue) status = { tone: 'warn', text: issue }
   else if (syncing) status = { tone: 'sync', text: '正在同步' }
   else status = { tone: 'ok', text: '一切正常' }
 
@@ -181,7 +183,7 @@ function BridgeHead({ session, overview, settings, syncing }: { session: Session
           {status.text}
         </span>
         {status.action}
-        {overview && !status.action && (
+        {overview && !overview.checking && !status.action && (
           <button className="hub-status__check" onClick={() => void test()} data-tip="重新测试两个方向的登录">
             {formatAgo(overview.checkedAt, now)}检测
             <IconRefresh size={12} />

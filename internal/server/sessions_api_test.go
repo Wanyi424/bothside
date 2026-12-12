@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"bothside/internal/mutagen"
 )
@@ -14,6 +15,46 @@ type fakeLister struct {
 	calls int
 	list  []mutagen.Session
 	err   error
+}
+
+type monitoredLister struct {
+	fakeLister
+	ready   chan func([]mutagen.Session)
+	stopped chan struct{}
+}
+
+func (m *monitoredLister) Monitor(ctx context.Context, update func([]mutagen.Session)) error {
+	m.ready <- update
+	<-ctx.Done()
+	close(m.stopped)
+	return ctx.Err()
+}
+
+func TestSharedSessionMonitor(t *testing.T) {
+	m := &monitoredLister{ready: make(chan func([]mutagen.Session)), stopped: make(chan struct{})}
+	s := newServerWithLister(t, m)
+	sub := s.hub.subscribe()
+	defer s.hub.unsubscribe(sub)
+	first, second := s.watchSessions(), s.watchSessions()
+	update := <-m.ready
+	first()
+	for status, want := range map[string]string{"connecting-beta": "connecting", "watching": "synced"} {
+		update([]mutagen.Session{{Identifier: "demo", Status: status}})
+		var list []struct{ State string }
+		if err := json.Unmarshal(s.hub.take(sub)["sessions"], &list); err != nil || len(list) != 1 || list[0].State != want {
+			t.Errorf("会话变化未推送：%v %v", list, err)
+		}
+		cached, err := s.sessionCache.get(t.Context())
+		if err != nil || len(cached) != 1 || cached[0].Status != status || m.calls != 0 {
+			t.Error("快照与查询结果不一致")
+		}
+	}
+	second()
+	select {
+	case <-m.stopped:
+	case <-time.After(time.Second):
+		t.Fatal("最后一个页面关闭后监视没有停止")
+	}
 }
 
 func (f *fakeLister) List(context.Context) ([]mutagen.Session, error) {

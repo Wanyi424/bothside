@@ -16,7 +16,7 @@ type SessionLister interface {
 }
 
 const (
-	// 页面每 2 秒刷新一次，查询结果缓存 1 秒，避免频繁启动 mutagen 进程。
+	// 多个页面同时查询时，避免频繁启动 mutagen 进程。
 	sessionCacheTTL = time.Second
 	listTimeout     = 15 * time.Second
 )
@@ -52,6 +52,62 @@ func (c *sessionCache) get(ctx context.Context) ([]mutagen.Session, error) {
 
 type sessionsResponse struct {
 	Sessions []sessions.View `json:"sessions"`
+}
+
+type sessionMonitor interface {
+	Monitor(context.Context, func([]mutagen.Session)) error
+}
+
+// 所有打开的控制面板共用一个监视进程，最后一个页面断开时结束。
+type sessionWatch struct {
+	mu     sync.Mutex
+	users  int
+	cancel context.CancelFunc
+}
+
+func (s *Server) watchSessions() func() {
+	m, ok := s.opts.Sessions.(sessionMonitor)
+	if !ok {
+		return func() {}
+	}
+	w := &s.watch
+	w.mu.Lock()
+	w.users++
+	if w.users == 1 {
+		ctx, cancel := context.WithCancel(context.Background())
+		w.cancel = cancel
+		go s.streamSessions(ctx, m)
+	}
+	w.mu.Unlock()
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.users--
+		if w.users == 0 {
+			w.cancel()
+		}
+	}
+}
+
+func (s *Server) streamSessions(ctx context.Context, m sessionMonitor) {
+	for ctx.Err() == nil {
+		// 同步服务重启期间由页面的定时查询兜底。
+		m.Monitor(ctx, func(list []mutagen.Session) {
+			c := s.sessionCache
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if ctx.Err() != nil {
+				return
+			}
+			c.list, c.err, c.at = list, nil, time.Now()
+			s.hub.publish("sessions", sessions.Views(list, s.opts.Store.Get()))
+		})
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
 }
 
 // InvalidateSessions 清空会话列表的缓存，让页面下次刷新时看到最新状态。

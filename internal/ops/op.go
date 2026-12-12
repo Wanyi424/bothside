@@ -114,6 +114,18 @@ func (o *Op) Step(title string) {
 	o.mgr.changed()
 }
 
+// FinishStep 记录本步的实际结果。即使本步失败，也可以继续检查其余项目。
+func (o *Op) FinishStep(ok bool) {
+	status := StepDone
+	if !ok {
+		status = StepFailed
+	}
+	o.mu.Lock()
+	o.finishRunningStep(status, time.Now())
+	o.notifyLocked()
+	o.mu.Unlock()
+}
+
 // Log 记一行内容。
 func (o *Op) Log(kind Kind, text string) {
 	o.mu.Lock()

@@ -223,7 +223,7 @@ func buildServer(opts Options, store *config.Store, mut *mutagen.Client, sshClie
 	if sshClient != nil {
 		so.MacFS, deps.SSH, wz.SSH = sshClient, sshClient, sshClient
 	}
-	so.Health = func(ctx context.Context, steps bool) health.Overview { return health.Check(ctx, deps, steps) }
+	so.Health = func(ctx context.Context, report health.Progress) health.Overview { return health.Check(ctx, deps, report) }
 	so.Ops = ops.NewManager(logger)
 	so.Wizard = wz
 

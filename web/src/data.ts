@@ -5,50 +5,63 @@ import { api, errorText, type Overview, type SessionView, type Settings } from '
 // 没有组件在用时停止读取；浏览器标签页不在前台时暂停，回到前台立即读取。
 type Snapshot<T> = { data: T | null; error: string; loading: boolean }
 
-function polled<T>(load: () => Promise<T>, intervalMs: number) {
+function polled<T>(load: (fresh: boolean) => Promise<T>, intervalMs: number) {
   let snap: Snapshot<T> = { data: null, error: '', loading: true }
   const subs = new Set<() => void>()
   let timer: number | undefined
-  let inflight: Promise<void> | null = null
+  let version = 0
 
-  const emit = () => subs.forEach((l) => l())
-  const tick = (): Promise<void> => {
+  const stop = () => {
     window.clearTimeout(timer)
-    if (inflight) return inflight
-    inflight = (async () => {
-      if (document.visibilityState === 'visible') {
-        try {
-          snap = { data: await load(), error: '', loading: false }
-        } catch (e) {
-          snap = { ...snap, error: errorText(e), loading: false }
-        }
-        emit()
-      }
-      inflight = null
-      if (subs.size > 0) timer = window.setTimeout(() => void tick(), intervalMs)
-    })()
-    return inflight
+    version++
+  }
+  const active = () => document.visibilityState === 'visible' && subs.size > 0
+  const update = (next: Snapshot<T>) => {
+    stop()
+    snap = next
+    if (active()) timer = window.setTimeout(tick, intervalMs)
+    subs.forEach((l) => l())
+  }
+  // 主动刷新和推送都优先于尚未返回的旧查询。
+  const push = (data: T) => update({ data, error: '', loading: false })
+  const tick = async (fresh = false) => {
+    stop()
+    if (!active()) return
+    const request = version
+    try {
+      const data = await load(fresh)
+      if (request === version) push(data)
+    } catch (e) {
+      if (request === version) update({ ...snap, error: errorText(e), loading: false })
+    }
   }
   const subscribe = (l: () => void) => {
     subs.add(l)
     if (subs.size === 1) void tick()
     return () => {
       subs.delete(l)
-      if (subs.size === 0) window.clearTimeout(timer)
+      if (subs.size === 0) stop()
     }
   }
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && subs.size > 0) void tick()
-  })
+  const resume = () => void tick(true)
+  document.addEventListener('visibilitychange', resume)
+  window.addEventListener('online', resume)
   return {
     use: () => useSyncExternalStore(subscribe, () => snap),
     reload: tick,
+    push,
   }
 }
 
 export const sessionsData = polled(() => api.sessions().then((r) => r.sessions), 3000)
 export const overviewData = polled<Overview>(api.overview, 15000)
 export const settingsData = polled<Settings>(api.settings, 60000)
+
+export function refreshActive() {
+  void sessionsData.reload()
+  void overviewData.reload(true)
+  void settingsData.reload()
+}
 
 export function useSessions() {
   return sessionsData.use() as Snapshot<SessionView[]>

@@ -50,9 +50,8 @@ type Options struct {
 	// MacFS 浏览 Mac 上的文件夹。
 	MacFS MacFS
 
-	// Health 检测整条链路的状态（首页和连接页）。steps 为 true 时按顺序逐项检测，
-	// 每一项作为操作的一步显示过程（"测试连接"）。
-	Health func(ctx context.Context, steps bool) health.Overview
+	// Health 检测整条链路的状态，手动测试时逐项报告结果。
+	Health func(ctx context.Context, report health.Progress) health.Overview
 	// Ops 记录耗时操作的过程，页面实时显示。
 	Ops    *ops.Manager
 	Wizard *wizard.Wizard
@@ -68,6 +67,7 @@ type Server struct {
 	port         int
 	sessions     *sessionStore
 	sessionCache *sessionCache
+	watch        sessionWatch
 
 	overview overviewCache
 	hub      *hub

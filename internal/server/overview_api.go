@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,27 +18,31 @@ type DaemonControl interface {
 	DaemonStop(ctx context.Context) error
 }
 
-// 链路检测要登录 Mac 等，比较慢。结果超过 30 秒后，下一次读取时先返回已有的结果，
-// 同时在后台重新检测；页面定时读取，就能看到新结果。
+// 多个页面共享一次自动检测。过期后等待新结果，手动检测始终优先。
 const overviewCacheTTL = 30 * time.Second
 
 type overviewCache struct {
+	auto       sync.Mutex
 	mu         sync.Mutex
 	at         time.Time
 	value      health.Overview
-	refreshing bool
+	generation uint64
 }
 
 func (c *overviewCache) invalidate() {
 	c.mu.Lock()
 	c.at = time.Time{}
+	c.generation++
 	c.mu.Unlock()
 }
 
-func (c *overviewCache) set(v health.Overview) {
-	c.mu.Lock()
-	c.value, c.at = v, time.Now()
-	c.mu.Unlock()
+// 调用方持有 overview.mu，保证缓存更新和推送的顺序一致。
+func (s *Server) publishOverview(v health.Overview) {
+	if v.CheckedAt.IsZero() {
+		v.CheckedAt = time.Now()
+	}
+	s.overview.value, s.overview.at = v, time.Now()
+	s.hub.publish("overview", v)
 }
 
 func (s *Server) routeOverview(mux *http.ServeMux) {
@@ -53,25 +58,32 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := &s.overview
+	// 已有手动检测结果时，直接返回，不等较早启动的自动检测。
 	c.mu.Lock()
-	if c.value.CheckedAt.IsZero() {
-		// 第一次读取：没有可返回的结果，只能等检测完成。
+	if c.value.Checking || (r.URL.Query().Get("fresh") != "1" && time.Since(c.at) < overviewCacheTTL) {
+		value := c.value
 		c.mu.Unlock()
-		v := s.opts.Health(r.Context(), false)
-		c.set(v)
-		writeJSON(w, http.StatusOK, v)
+		writeJSON(w, http.StatusOK, value)
 		return
 	}
-	value := c.value
-	if time.Since(c.at) > overviewCacheTTL && !c.refreshing {
-		c.refreshing = true
-		go func() {
-			v := s.opts.Health(context.Background(), false)
-			c.mu.Lock()
-			c.value, c.at, c.refreshing = v, time.Now(), false
-			c.mu.Unlock()
-		}()
+	requested := time.Now()
+	c.mu.Unlock()
+	c.auto.Lock()
+	defer c.auto.Unlock()
+	c.mu.Lock()
+	for !c.value.Checking && c.at.Before(requested) {
+		generation := c.generation
+		c.mu.Unlock()
+		v := s.opts.Health(r.Context(), nil)
+		if r.Context().Err() != nil {
+			return
+		}
+		c.mu.Lock()
+		if generation == c.generation {
+			s.publishOverview(v)
+		}
 	}
+	value := c.value
 	c.mu.Unlock()
 	writeJSON(w, http.StatusOK, value)
 }
@@ -82,9 +94,44 @@ func (s *Server) handleOverviewCheck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "链路检测不可用")
 		return
 	}
+	c := &s.overview
+	c.mu.Lock()
+	if c.value.Checking {
+		c.mu.Unlock()
+		writeError(w, http.StatusConflict, "正在测试连接")
+		return
+	}
+	c.generation++
+	s.publishOverview(health.Overview{Checking: true, SetupDone: s.opts.Store.Get().SetupDone()})
+	c.mu.Unlock()
 	s.startOp(w, "check", "测试连接", 2*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
-		v := s.opts.Health(ctx, true)
-		s.overview.set(v)
+		var failures []string
+		var v health.Overview
+		// 在操作结束通知前发布结果，异常退出时也要解除检测状态。
+		defer func() {
+			c.mu.Lock()
+			if v.CheckedAt.IsZero() {
+				c.value = health.Overview{}
+				c.at = time.Time{}
+			} else {
+				s.publishOverview(v)
+			}
+			c.mu.Unlock()
+		}()
+		v = s.opts.Health(ctx, func(partial health.Overview, item health.Item) {
+			op.FinishStep(item.State == "ok")
+			if item.State != "ok" {
+				failures = append(failures, item.Text)
+			}
+			partial.Checking = true
+			c.mu.Lock()
+			s.publishOverview(partial)
+			c.mu.Unlock()
+		})
+		if len(failures) > 0 {
+			op.SetResult(v)
+			return nil, fmt.Errorf("连接检测未通过：%s", strings.Join(failures, "、"))
+		}
 		return v, nil
 	})
 }

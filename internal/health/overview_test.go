@@ -48,7 +48,7 @@ func tsStatus(macOnline bool) func(context.Context) (tailscale.Status, error) {
 }
 
 func TestNotConfigured(t *testing.T) {
-	o := Check(context.Background(), Deps{Store: store(t, nil), Mutagen: fakeLister{}, SSH: fakePinger{}, Tailscale: tsStatus(true)}, false)
+	o := Check(context.Background(), Deps{Store: store(t, nil), Mutagen: fakeLister{}, SSH: fakePinger{}, Tailscale: tsStatus(true)}, nil)
 	if o.SetupDone || o.WindowsToMac.State != "unconfigured" || o.MacToWindows.State != "unconfigured" || o.Devices.State != "unconfigured" {
 		t.Errorf("没完成向导时应显示\"还没有配置\"：%+v", o)
 	}
@@ -65,7 +65,7 @@ func TestAllGood(t *testing.T) {
 	o := Check(context.Background(), Deps{
 		Store: store(t, cfg), Mutagen: fakeLister{list: []mutagen.Session{conflicted}},
 		SSH: fakePinger{}, Tailscale: tsStatus(true),
-	}, true)
+	}, func(Overview, Item) {})
 	if !o.SetupDone || o.WindowsToMac.State != "ok" || o.MacToWindows.State != "ok" || o.Devices.State != "ok" {
 		t.Errorf("各项都应正常：%+v", o)
 	}
@@ -83,7 +83,7 @@ func TestProblems(t *testing.T) {
 		Mutagen:   fakeLister{err: errors.Join(mutagen.ErrDaemonNotRunning, errors.New("x"))},
 		SSH:       fakePinger{toMac: errors.New("连接超时"), fromMac: errors.New("x")},
 		Tailscale: tsStatus(false),
-	}, false)
+	}, nil)
 	if o.SyncService.Action != "start-daemon" || o.Shares != nil {
 		t.Errorf("同步服务没运行时应提供\"启动\"按钮：%+v", o.SyncService)
 	}
@@ -92,7 +92,7 @@ func TestProblems(t *testing.T) {
 	}
 
 	o = Check(context.Background(), Deps{Store: store(t, cfg), Mutagen: fakeLister{err: errors.Join(mutagen.ErrVersionMismatch, errors.New("x"))},
-		SSH: fakePinger{}, Tailscale: func(context.Context) (tailscale.Status, error) { return tailscale.Status{}, tailscale.ErrNotInstalled }}, false)
+		SSH: fakePinger{}, Tailscale: func(context.Context) (tailscale.Status, error) { return tailscale.Status{}, tailscale.ErrNotInstalled }}, nil)
 	if o.SyncService.Action != "restart-daemon" || o.Devices.Text != "没有找到 Tailscale" {
 		t.Errorf("版本不一致和没装 Tailscale 的提示不对：%+v / %+v", o.SyncService, o.Devices)
 	}

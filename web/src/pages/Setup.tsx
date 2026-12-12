@@ -48,7 +48,7 @@ export function Setup({ session, onChanged }: { session: SessionInfo; onChanged:
   const [viewing, setViewing] = useState<string | null>(null)
   const [scanned, setScanned] = useState(false)
   const started = useRef(false)
-  const firstCheck = useRef<string | null>(null)
+  const [firstCheck, setFirstCheck] = useState<string | null>(null)
   const wizard = live.wizard ?? initial
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export function Setup({ session, onChanged }: { session: SessionInfo; onChanged:
           setScanned(true)
           return
         }
-        firstCheck.current = (await api.wizardCheck('password')).opId
+        setFirstCheck((await api.wizardCheck('password')).opId)
       } catch (e) {
         setStartError(errorText(e))
         setScanned(true)
@@ -70,8 +70,8 @@ export function Setup({ session, onChanged }: { session: SessionInfo; onChanged:
     })()
   }, [])
   useEffect(() => {
-    if (!scanned && wizard && firstCheck.current && wizard.opId === firstCheck.current && !wizard.busy) setScanned(true)
-  }, [wizard, scanned])
+    if (!scanned && wizard && firstCheck && wizard.opId === firstCheck && !wizard.busy) setScanned(true)
+  }, [wizard, scanned, firstCheck])
 
   const steps = new Map((wizard?.steps ?? []).map((s) => [s.id, s]))
   const stageStatus = (st: Stage): StageStatus => {

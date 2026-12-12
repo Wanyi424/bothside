@@ -22,7 +22,9 @@ func (s *Server) routeOps(mux *http.ServeMux) {
 func (s *Server) startOp(w http.ResponseWriter, kind, title string, timeout time.Duration, fn ops.Func) {
 	op := s.opts.Ops.Start(kind, title, timeout, func(ctx context.Context, op *ops.Op) (any, error) {
 		result, err := fn(ctx, op)
-		s.InvalidateSessions()
+		if kind != "check" {
+			s.InvalidateSessions()
+		}
 		return result, err
 	})
 	writeJSON(w, http.StatusAccepted, map[string]string{"opId": op.ID()})

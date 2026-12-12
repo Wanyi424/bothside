@@ -92,6 +92,7 @@ export type HealthItem = {
 }
 
 export type Overview = {
+  checking?: boolean
   windowsToMac: HealthItem
   macToWindows: HealthItem
   syncService: HealthItem
@@ -263,7 +264,7 @@ export const api = {
     request<{ path: string }>('POST', `/api/fs/${side}/mkdir`, { parent, name }),
   openWindowsFolder: (path: string) => request<void>('POST', '/api/fs/windows/open', { path }),
 
-  overview: () => request<Overview>('GET', '/api/overview'),
+  overview: (fresh = false) => request<Overview>('GET', fresh ? '/api/overview?fresh=1' : '/api/overview'),
   testConnection: () => request<Started>('POST', '/api/overview/check'),
   startDaemon: () => request<Started>('POST', '/api/daemon/start'),
   restartDaemon: () => request<Started>('POST', '/api/daemon/restart'),

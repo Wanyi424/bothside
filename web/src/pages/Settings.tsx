@@ -15,9 +15,6 @@ import { PasswordForm } from './PasswordForm'
 export function Settings({ session, onChanged }: { session: SessionInfo; onChanged: () => Promise<void> }) {
   const { data } = useSettings()
   const [editingPw, setEditingPw] = useState(false)
-  useEffect(() => {
-    void settingsData.reload()
-  }, [])
 
   return (
     <div className="settings">

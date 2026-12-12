@@ -9,7 +9,7 @@ import (
 )
 
 // 页面通过 Server-Sent Events（浏览器自带的 EventSource）实时接收两类推送：
-//   - GET /api/events：全局状态，目前有操作列表（ops）和向导状态（wizard）；
+//   - GET /api/events：操作列表、向导状态、连接检测和共享目录；
 //   - GET /api/ops/{id}/events：某个操作的实时过程。
 
 // hub 保存每类推送的最新内容，并通知正在连接的页面。只推送"最新状态"，
@@ -53,6 +53,10 @@ func (h *hub) subscribe() *subscriber {
 	defer h.mu.Unlock()
 	s := &subscriber{notify: make(chan struct{}, 1), dirty: map[string]bool{}}
 	for kind := range h.latest {
+		// 这两项由页面在首次加载和重连时主动读取，避免重放上次连接的旧数据。
+		if kind == "sessions" || kind == "overview" {
+			continue
+		}
 		s.dirty[kind] = true
 	}
 	s.notify <- struct{}{}
@@ -119,6 +123,8 @@ const ssePing = 20 * time.Second
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	sub := s.hub.subscribe()
 	defer s.hub.unsubscribe(sub)
+	unwatch := s.watchSessions()
+	defer unwatch()
 	sse := newSSE(w)
 	ticker := time.NewTicker(ssePing)
 	defer ticker.Stop()

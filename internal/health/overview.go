@@ -57,6 +57,7 @@ type Summary struct {
 
 // Overview 是总览页的全部内容。
 type Overview struct {
+	Checking     bool      `json:"checking,omitempty"`
 	WindowsToMac Item      `json:"windowsToMac"`
 	MacToWindows Item      `json:"macToWindows"`
 	SyncService  Item      `json:"syncService"`
@@ -66,11 +67,13 @@ type Overview struct {
 	CheckedAt    time.Time `json:"checkedAt"`
 }
 
-// Check 检测整条链路。steps 为 false 时各项同时进行（后台刷新，越快越好）；
-// 为 true 时按顺序逐项进行，每一项作为操作的一步，页面上能看到过程（"测试连接"）。
-func Check(ctx context.Context, d Deps, steps bool) Overview {
+// Progress 在每一项检查完成后报告本轮结果。
+type Progress func(Overview, Item)
+
+// Check 后台刷新时并行检测，手动测试时逐项报告进度。
+func Check(ctx context.Context, d Deps, report Progress) Overview {
 	timeout := 25 * time.Second
-	if steps {
+	if report != nil {
 		timeout = 90 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -90,16 +93,17 @@ func Check(ctx context.Context, d Deps, steps bool) Overview {
 			return o.SyncService
 		}},
 	}
-	if steps {
+	if report != nil {
 		log := ops.From(ctx)
 		for _, it := range items {
 			log.Step(it.title)
 			r := it.run()
 			kind := ops.KindInfo
-			if r.State == "error" || r.State == "warning" {
+			if r.State != "ok" {
 				kind = ops.KindWarn
 			}
 			log.Log(kind, "结果："+r.Text)
+			report(o, r)
 		}
 	} else {
 		var wg sync.WaitGroup
