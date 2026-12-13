@@ -54,7 +54,7 @@ func (h *hub) subscribe() *subscriber {
 	s := &subscriber{notify: make(chan struct{}, 1), dirty: map[string]bool{}}
 	for kind := range h.latest {
 		// 这两项由页面在首次加载和重连时主动读取，避免重放上次连接的旧数据。
-		if kind == "sessions" || kind == "overview" {
+		if kind == "sessionState" || kind == "overview" {
 			continue
 		}
 		s.dirty[kind] = true

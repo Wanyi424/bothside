@@ -119,8 +119,13 @@ func (s *Server) handleOverviewCheck(w http.ResponseWriter, r *http.Request) {
 			c.mu.Unlock()
 		}()
 		v = s.opts.Health(ctx, func(partial health.Overview, item health.Item) {
-			op.FinishStep(item.State == "ok")
-			if item.State != "ok" {
+			switch item.State {
+			case "ok":
+				op.FinishStep(ops.StepDone)
+			case "skipped":
+				op.FinishStep(ops.StepSkipped)
+			default:
+				op.FinishStep(ops.StepFailed)
 				failures = append(failures, item.Text)
 			}
 			partial.Checking = true

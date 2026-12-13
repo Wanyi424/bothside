@@ -30,6 +30,7 @@ export type SessionSide = {
 }
 
 export type SessionState =
+  | 'issues'
   | 'synced'
   | 'syncing'
   | 'connecting'
@@ -82,7 +83,7 @@ export type ShareCheck = { errors: string[]; warnings: string[] }
 export type Folder = { name: string; path: string; hidden: boolean }
 export type Listing = { path: string; parent?: string; folders: Folder[] }
 
-export type HealthState = 'ok' | 'warning' | 'error' | 'unconfigured'
+export type HealthState = 'skipped' | 'ok' | 'warning' | 'error' | 'unconfigured'
 
 export type HealthItem = {
   state: HealthState
@@ -91,21 +92,25 @@ export type HealthItem = {
   action?: 'start-daemon' | 'restart-daemon' | 'wizard'
 }
 
+export type SyncSummary = {
+  state: SessionState | 'empty'
+  text: string
+  total: number
+  conflicts: number
+  problems: number
+  halted: number
+  disconnected: number
+  missing: number
+  paused: number
+}
+
 export type Overview = {
   checking?: boolean
   windowsToMac: HealthItem
   macToWindows: HealthItem
   syncService: HealthItem
   devices: HealthItem
-  shares?: {
-    total: number
-    conflicts: number
-    problems: number
-    halted: number
-    disconnected: number
-    missing: number
-    paused: number
-  }
+  shares?: SyncSummary
   setupDone: boolean
   checkedAt: string
 }
@@ -150,7 +155,7 @@ export type LineKind = 'cmd' | 'in' | 'out' | 'err' | 'info' | 'warn' | 'error'
 
 export type OpStep = {
   title: string
-  status: 'running' | 'done' | 'failed' | 'canceled'
+  status: 'running' | 'skipped' | 'done' | 'failed' | 'canceled'
   startedAt: string
   finishedAt?: string
 }
@@ -245,7 +250,7 @@ export const api = {
   logout: () => request<void>('POST', '/api/logout'),
   setPassword: (password: string) => request<void>('PUT', '/api/settings/password', { password }),
 
-  sessions: () => request<{ sessions: SessionView[] }>('GET', '/api/sessions'),
+  sessions: () => request<{ sessions: SessionView[]; summary: SyncSummary }>('GET', '/api/sessions'),
   preflight: (req: CreateShareRequest) => request<ShareCheck>('POST', '/api/sessions/preflight', req),
   createShare: (req: CreateShareRequest) => request<Started>('POST', '/api/sessions', req),
   pause: (id: string) => request<void>('POST', `/api/sessions/${enc(id)}/pause`),

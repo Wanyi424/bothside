@@ -9,14 +9,15 @@ import (
 	"math"
 )
 
-// 图标颜色，对应托盘上的三种状态（见 docs/design.md 第 19 节）。
+// 图标颜色，对应托盘上的同步状态。
 var (
 	// Normal 是一切正常时的颜色。
 	Normal = color.NRGBA{R: 0x2e, G: 0x9e, B: 0x5b, A: 0xff}
 	// Warning 是有冲突或出错时的颜色。
 	Warning = color.NRGBA{R: 0xd9, G: 0x8a, B: 0x00, A: 0xff}
-	// Stopped 是同步服务没有运行时的颜色。
-	Stopped = color.NRGBA{R: 0x9a, G: 0xa1, B: 0xa8, A: 0xff}
+	// Stopped 与控制面板的错误色一致。
+	Stopped = color.NRGBA{R: 0xd6, G: 0x38, B: 0x2d, A: 0xff}
+	Idle    = color.NRGBA{R: 0x9a, G: 0xa1, B: 0xa8, A: 0xff}
 )
 
 const iconSize = 32

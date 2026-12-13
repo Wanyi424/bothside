@@ -133,6 +133,8 @@
   animation: ring-pulse 2s ease-out infinite;
 }
 .hub-status {
+  flex-wrap: wrap;
+  justify-content: center;
   grid-column: 1 / -1;
   justify-self: center;
   position: relative;

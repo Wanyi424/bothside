@@ -8,24 +8,26 @@ import { toast } from '../ui/Toast'
 
 // 共享目录在各个页面上的显示方式和常用操作。
 
-const tones: Record<SessionView['state'], Tone> = {
+export const tones: Record<SessionView['state'] | 'empty', Tone> = {
+  empty: 'muted',
+  issues: 'warn',
   synced: 'ok',
   syncing: 'sync',
-  connecting: 'wait',
-  disconnected: 'wait',
+  connecting: 'warn',
+  disconnected: 'warn',
   halted: 'error',
   paused: 'muted',
-  missing: 'muted',
-  unknown: 'muted',
+  missing: 'warn',
+  unknown: 'warn',
 }
 
 export function stateTone(v: SessionView): Tone {
-  if (v.conflicts.length + v.excludedConflicts > 0 && v.state !== 'halted') return 'warn'
   return tones[v.state] ?? 'muted'
 }
 
 // stagingPercent 是正在传输文件时的真实进度；没有在传输时返回 null。
 export function stagingPercent(v: SessionView): number | null {
+  if (v.state !== 'syncing') return null
   const sides = [v.alpha.staging, v.beta.staging].filter(Boolean) as NonNullable<SessionSide['staging']>[]
   const expected = sides.reduce((n, s) => n + s.expectedFiles, 0)
   if (expected === 0) return null
@@ -41,10 +43,8 @@ export function displayName(v: SessionView): string {
   return v.name || '未命名'
 }
 
-// stateLabel 是节点上显示的状态文字；有冲突时优先显示冲突。
+// 只有正在传输时才用实时百分比补充状态。
 export function stateLabel(v: SessionView): string {
-  const c = conflictCount(v)
-  if (c > 0 && v.state !== 'halted') return `${c} 个冲突`
   const pct = stagingPercent(v)
   if (pct !== null) return `同步中 ${pct}%`
   return v.stateText

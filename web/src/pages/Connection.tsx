@@ -1,20 +1,22 @@
 import { motion } from 'motion/react'
 import type { ReactNode } from 'react'
 import { api, type HealthItem, type SessionInfo, type WindowsSSH } from '../api'
-import { overviewData, settingsData, useOverview, useSettings } from '../data'
+import { overviewData, sessionsData, settingsData, useOverview, useSessions, useSettings } from '../data'
 import { formatAgo } from '../format'
 import { useNow } from '../hooks'
 import { useLive } from '../live'
 import { runOp } from '../ops/activity'
 import { href } from '../route'
 import { Button, LinkButton } from '../ui/Button'
-import { Copyable, Skeleton } from '../ui/display'
+import { Chip, Copyable, Skeleton } from '../ui/display'
+import { tones } from './shareUi'
 import { IconCheck, IconMac, IconRadar, IconWindows, IconX } from '../ui/icons'
 
 // 连接页：左右是两台电脑，中间两条带方向的轨道就是两个方向的免密登录，轨道上是登录命令。
 // 方向、是否正常都由轨道本身表达，不再重复写"Windows""Mac""正常"。
 export function Connection({ session }: { session: SessionInfo }) {
   const overview = useOverview()
+  const { summary, error } = useSessions()
   const settings = useSettings()
   const now = useNow(true, 5000)
   const s = settings.data
@@ -30,6 +32,7 @@ export function Connection({ session }: { session: SessionInfo }) {
       quiet: true,
       onFinish: () => {
         void overviewData.reload()
+        void sessionsData.reload()
         void settingsData.reload()
       },
     })
@@ -63,6 +66,16 @@ export function Connection({ session }: { session: SessionInfo }) {
 
         <Machine side="mac" name={s.mac.tailscale_name || 'Mac'} ip={s.mac.tailscale_ip} online={macOnline} offline={o && !macOnline ? o.devices.text : undefined} />
       </section>
+
+      <div className="sync-facts">
+        {o?.syncService.state && (
+          <Chip tone={o.syncService.state === 'ok' ? 'ok' : 'error'}>同步服务 · {o.syncService.text}</Chip>
+        )}
+        {error ? <Chip tone="error">无法读取同步状态</Chip> : summary && (
+          <a href={href({ page: 'sync' })}><Chip tone={tones[summary.state]}>共享目录 · {summary.text}</Chip></a>
+        )}
+        {overview.error && <Chip tone="warn">无法更新连接状态</Chip>}
+      </div>
 
       <div className="machine-details">
         <section className="panel" aria-label="这台 Windows">
@@ -132,6 +145,7 @@ function Track({ dir, item, command, hint, testing }: { dir: 'left' | 'right'; i
         </span>
       </div>
       {state === 'error' && item?.detail && <p className="track__detail">{item.detail}</p>}
+      {state === 'skipped' && <p className="track__detail muted">未检测 · {item?.detail}</p>}
     </div>
   )
 }

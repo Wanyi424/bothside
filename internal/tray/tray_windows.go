@@ -18,8 +18,10 @@ const (
 	Normal Level = iota
 	// Warning：有冲突或出错。
 	Warning
-	// Stopped：同步服务没有运行。
+	// Stopped：服务异常或保护性停止。
 	Stopped
+	// Idle：暂停、无共享或等待首次检查。
+	Idle
 )
 
 // Options 是托盘需要的回调。
@@ -46,7 +48,7 @@ var (
 	current    = struct {
 		level Level
 		text  string
-	}{Normal, "bothside 运行中"}
+	}{Idle, "正在检查同步状态"}
 )
 
 // Run 显示托盘图标，一直运行到用户从菜单退出为止。必须在主 goroutine 中调用。
@@ -70,6 +72,7 @@ func apply() {
 		Normal:  icon.ICO(icon.Normal),
 		Warning: icon.ICO(icon.Warning),
 		Stopped: icon.ICO(icon.Stopped),
+		Idle:    icon.ICO(icon.Idle),
 	}
 	systray.SetIcon(colors[current.level])
 	systray.SetTooltip("bothside：" + current.text)

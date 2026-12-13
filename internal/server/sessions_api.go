@@ -51,7 +51,13 @@ func (c *sessionCache) get(ctx context.Context) ([]mutagen.Session, error) {
 }
 
 type sessionsResponse struct {
-	Sessions []sessions.View `json:"sessions"`
+	Sessions []sessions.View  `json:"sessions"`
+	Summary  sessions.Summary `json:"summary"`
+}
+
+func (s *Server) sessionState(list []mutagen.Session) sessionsResponse {
+	views := sessions.Views(list, s.opts.Store.Get())
+	return sessionsResponse{Sessions: views, Summary: sessions.Summarize(views)}
 }
 
 type sessionMonitor interface {
@@ -100,7 +106,7 @@ func (s *Server) streamSessions(ctx context.Context, m sessionMonitor) {
 				return
 			}
 			c.list, c.err, c.at = list, nil, time.Now()
-			s.hub.publish("sessions", sessions.Views(list, s.opts.Store.Get()))
+			s.hub.publish("sessionState", s.sessionState(list))
 		})
 		select {
 		case <-ctx.Done():
@@ -128,5 +134,5 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "读取同步会话失败："+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, sessionsResponse{Sessions: sessions.Views(list, s.opts.Store.Get())})
+	writeJSON(w, http.StatusOK, s.sessionState(list))
 }

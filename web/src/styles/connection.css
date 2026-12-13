@@ -209,10 +209,20 @@
   }
 }
 .track__detail {
+  overflow-wrap: anywhere;
   margin-top: 6px;
   color: var(--red-text);
   font-size: 12.5px;
   text-align: center;
+}
+.track--skipped .track__detail {
+  color: var(--ink-3);
+}
+.sync-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 .tracks__test {
   display: flex;

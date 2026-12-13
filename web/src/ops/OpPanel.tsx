@@ -123,13 +123,14 @@ function StepRow({ step, now, silentFor }: { step: OpStep; now: number; silentFo
       <span className="op-step__dot">
         {step.status === 'running' && <IconSpinner className="spin" size={12} />}
         {step.status === 'done' && <IconCheck size={12} strokeWidth={3} />}
+        {step.status === 'skipped' && '–'}
         {(step.status === 'failed' || step.status === 'canceled') && <IconX size={12} strokeWidth={3} />}
       </span>
       <span className="op-step__title">
         {step.title}
         {silentFor > 10000 && <span className="op-step__silent">{Math.round(silentFor / 1000)} 秒没有新输出，仍在进行</span>}
       </span>
-      <span className="op-step__time">{formatDuration(end - new Date(step.startedAt).getTime())}</span>
+      <span className="op-step__time">{step.status === 'skipped' ? '未检测' : formatDuration(end - new Date(step.startedAt).getTime())}</span>
     </motion.li>
   )
 }

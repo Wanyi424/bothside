@@ -26,7 +26,7 @@ type View struct {
 	ModeText  string `json:"modeText"`
 	Paused    bool   `json:"paused"`
 
-	// State 决定页面上的颜色：synced、syncing、connecting、disconnected、halted、paused、unknown。
+	// State 同时反映会话状态和文件问题，RawStatus 保留 Mutagen 原始状态。
 	State     string `json:"state"`
 	StateText string `json:"stateText"`
 	StateHint string `json:"stateHint,omitempty"`
@@ -187,6 +187,11 @@ func view(s mutagen.Session, cfg config.Config) View {
 			v.Problems = append(v.Problems, ProblemView{Side: e.label, Stage: "写入", Path: displayPath(p.Path), Error: p.Error})
 		}
 		v.ExcludedProblems += e.ep.ExcludedScanProblems + e.ep.ExcludedTransitionProblems
+	}
+	if v.State == "synced" || v.State == "syncing" {
+		if text := issueText(v.conflictCount(), v.problemCount()); text != "" {
+			v.State, v.StateText, v.StateHint = "issues", text, ""
+		}
 	}
 	return v
 }

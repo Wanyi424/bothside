@@ -58,19 +58,24 @@ func updateTray(ctx context.Context, mut *mutagen.Client, store *config.Store, n
 		tray.SetStatus(tray.Stopped, "同步服务没有运行")
 		return
 	case err != nil:
-		tray.SetStatus(tray.Warning, "无法读取同步状态")
+		tray.SetStatus(tray.Stopped, "无法读取同步状态")
 		return
 	}
 
 	views := sessions.Views(list, store.Get())
-	conflicts, problems, halted := 0, 0, 0
+	summary := sessions.Summarize(views)
+	level := tray.Warning
+	switch summary.State {
+	case "synced", "syncing":
+		level = tray.Normal
+	case "paused", "empty":
+		level = tray.Idle
+	case "halted":
+		level = tray.Stopped
+	}
+	tray.SetStatus(level, summary.Text)
 	var fresh []string
 	for _, v := range views {
-		conflicts += len(v.Conflicts) + int(v.ExcludedConflicts)
-		problems += len(v.Problems) + int(v.ExcludedProblems)
-		if v.State == "halted" {
-			halted++
-		}
 		for _, c := range v.Conflicts {
 			key := v.ID + "\x00" + c.Path
 			if !notified[key] {
@@ -78,22 +83,6 @@ func updateTray(ctx context.Context, mut *mutagen.Client, store *config.Store, n
 				fresh = append(fresh, fmt.Sprintf("%s：%s", v.Name, c.Path))
 			}
 		}
-	}
-
-	if conflicts+problems+halted == 0 {
-		tray.SetStatus(tray.Normal, fmt.Sprintf("全部正常（%d 个共享目录）", len(views)))
-	} else {
-		var parts []string
-		if conflicts > 0 {
-			parts = append(parts, fmt.Sprintf("有冲突 %d 个", conflicts))
-		}
-		if problems > 0 {
-			parts = append(parts, fmt.Sprintf("出错 %d 个", problems))
-		}
-		if halted > 0 {
-			parts = append(parts, fmt.Sprintf("已停止 %d 个", halted))
-		}
-		tray.SetStatus(tray.Warning, strings.Join(parts, "，"))
 	}
 
 	if len(fresh) > 0 {

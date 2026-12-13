@@ -24,6 +24,7 @@ const (
 const (
 	StepRunning  = "running"
 	StepDone     = "done"
+	StepSkipped  = "skipped"
 	StepFailed   = "failed"
 	StepCanceled = "canceled"
 )
@@ -115,11 +116,7 @@ func (o *Op) Step(title string) {
 }
 
 // FinishStep 记录本步的实际结果。即使本步失败，也可以继续检查其余项目。
-func (o *Op) FinishStep(ok bool) {
-	status := StepDone
-	if !ok {
-		status = StepFailed
-	}
+func (o *Op) FinishStep(status string) {
 	o.mu.Lock()
 	o.finishRunningStep(status, time.Now())
 	o.notifyLocked()

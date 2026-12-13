@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import { useState, type ReactNode } from 'react'
-import { api, type HealthItem, type Overview, type SessionInfo, type SessionView, type Settings } from '../api'
+import { api, type HealthItem, type Overview, type SessionInfo, type SessionView, type Settings, type SyncSummary } from '../api'
 import { overviewData, sessionsData, useOverview, useSessions, useSettings } from '../data'
 import { formatAgo, formatCount, formatSize } from '../format'
 import { useNow } from '../hooks'
@@ -29,7 +29,7 @@ import {
 } from '../ui/icons'
 import { Menu, type MenuItem } from '../ui/Menu'
 import { AddShare } from './AddShare'
-import { conflictCount, displayName, shareActions, stagingPercent, stateLabel, stateTone } from './shareUi'
+import { conflictCount, displayName, shareActions, stagingPercent, stateLabel, stateTone, tones } from './shareUi'
 
 // 首页：左列是 Windows，右列是 Mac，中间的主干是两台电脑之间的连接。
 // 每个共享是一张横跨两边的卡片：两端是两边的文件夹，中间是名称和状态；点整张卡片进入详情。
@@ -41,12 +41,10 @@ export function Bridge({ session }: { session: SessionInfo }) {
   const [adding, setAdding] = useState(false)
   const list = sessions.data ?? []
   const macHome = settings.data?.mac.user ? `/Users/${settings.data.mac.user}` : undefined
-  const syncing = list.some((v) => v.state === 'syncing')
-  const issue = sessions.error || overview.error || list.find((v) => v.state === 'connecting' || v.state === 'disconnected')?.stateText
 
   return (
     <div className="bridge">
-      <BridgeHead session={session} overview={overview.data} settings={settings.data} syncing={syncing} issue={issue} />
+      <BridgeHead session={session} overview={overview.data} settings={settings.data} summary={sessions.summary} syncError={sessions.error} checkError={overview.error} />
 
       <div className="lanes">
         {sessions.loading && !sessions.data ? (
@@ -75,8 +73,16 @@ function itemLink(i?: HealthItem): LinkState {
 
 const linkWord: Record<LinkState, string> = { ok: '正常', warn: '需要注意', error: '失败', off: '还没有配置' }
 
-function BridgeHead({ session, overview, settings, syncing, issue }: { session: SessionInfo; overview: Overview | null; settings: Settings | null; syncing: boolean; issue?: string }) {
+function BridgeHead({ session, overview, settings, summary, syncError, checkError }: {
+  session: SessionInfo
+  overview: Overview | null
+  settings: Settings | null
+  summary?: SyncSummary
+  syncError: string
+  checkError: string
+}) {
   const now = useNow(true, 5000)
+  const syncing = summary?.state === 'syncing'
   const macOnline = overview?.devices.state === 'ok'
   const macLink: LinkState = overview?.devices.state === 'warning' ? 'warn' : overview?.devices.state === 'error' ? 'error' : 'ok'
   // 右边两条线分别是两个方向的免密登录（箭头表示方向）。Mac 不在线时两条都断开。
@@ -86,9 +92,9 @@ function BridgeHead({ session, overview, settings, syncing, issue }: { session: 
 
   const test = () => runOp(api.testConnection, { title: '测试连接', done: '连接测试完成', onFinish: () => void overviewData.reload() })
 
-  // 中间只说最要紧的一件事，并给出对应的按钮。
+  // 重连中的目录和 SSH 测试各有独立结果，不能用其中一项推断另一项。
   let status: { tone: string; text: string; action?: ReactNode }
-  if (!overview && issue) status = { tone: 'warn', text: issue }
+  if (checkError) status = { tone: 'warn', text: '无法更新连接状态' }
   else if (!overview || overview.checking) status = { tone: 'off', text: '正在检测连接…' }
   else if (!session.setupDone)
     status = {
@@ -139,16 +145,19 @@ function BridgeHead({ session, overview, settings, syncing, issue }: { session: 
   else if (toMac === 'error' || toWin === 'error')
     status = {
       tone: 'error',
-      text: toMac === 'error' ? '无法登录 Mac' : 'Mac 无法登录这台 Windows',
+      text: toMac === 'error' ? overview.windowsToMac.text : overview.macToWindows.text,
       action: (
         <LinkButton href={href({ page: 'connection' })} size="sm">
           查看连接
         </LinkButton>
       ),
     }
-  else if (issue) status = { tone: 'warn', text: issue }
-  else if (syncing) status = { tone: 'sync', text: '正在同步' }
-  else status = { tone: 'ok', text: '一切正常' }
+  else status = { tone: 'ok', text: '' }
+
+  const sync = syncError ? { tone: 'error', text: '无法读取同步状态' }
+    : summary ? { tone: tones[summary.state], text: summary.text }
+    : { tone: 'off', text: '正在读取同步状态…' }
+  const tone = status.text ? status.tone : sync.tone
 
   return (
     <header className="bridge-head">
@@ -159,14 +168,14 @@ function BridgeHead({ session, overview, settings, syncing, issue }: { session: 
 
       <div className="hub">
         <motion.div
-          className={`hub__core hub__core--${status.tone}`}
+          className={`hub__core hub__core--${tone}`}
           initial={{ scale: 0.6, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 300, damping: 20 }}
           data-tip={service ? `同步服务：${service.text}` : undefined}
         >
           <span className="hub__ring" />
-          <Logo size={30} linked={status.tone === 'ok' || status.tone === 'sync'} />
+          <Logo size={30} linked={tone === 'ok' || tone === 'sync'} />
         </motion.div>
       </div>
 
@@ -179,9 +188,10 @@ function BridgeHead({ session, overview, settings, syncing, issue }: { session: 
       </div>
 
       <div className="hub-status">
-        <span key={status.text} className={`hub-status__text hub-status__text--${status.tone}`}>
-          {status.text}
-        </span>
+        {session.setupDone && !(syncError && service?.action) && (
+          <span className={`hub-status__text hub-status__text--${sync.tone}`} data-tip={syncError || undefined}>{sync.text}</span>
+        )}
+        {status.text && <span className={`hub-status__text hub-status__text--${status.tone}`} data-tip={checkError || undefined}>{status.text}</span>}
         {status.action}
         {overview && !overview.checking && !status.action && (
           <button className="hub-status__check" onClick={() => void test()} data-tip="重新测试两个方向的登录">

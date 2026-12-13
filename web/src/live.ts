@@ -52,7 +52,7 @@ export function connectLive() {
   fallbackTimer ??= window.setInterval(reconcile, 3000)
   document.addEventListener('visibilitychange', reconcile)
   es.addEventListener('overview', (e) => overviewData.push(JSON.parse(e.data)))
-  es.addEventListener('sessions', (e) => sessionsData.push(JSON.parse(e.data)))
+  es.addEventListener('sessionState', (e) => sessionsData.push(JSON.parse(e.data)))
   es.addEventListener('ops', (e) => set({ ops: JSON.parse((e as MessageEvent).data) as OpSummary[] }))
   es.addEventListener('wizard', (e) => set({ wizard: JSON.parse((e as MessageEvent).data) as WizardState }))
   es.onerror = () => {

@@ -23,7 +23,7 @@ type Lister interface {
 // Pinger 检测 SSH 免密登录。
 type Pinger interface {
 	Ping(ctx context.Context, host string) error
-	PingFrom(ctx context.Context, via, target string) error
+	Probe(ctx context.Context, via, target string, onMac func()) error
 }
 
 // Deps 是检测用到的组件。找不到 Mutagen 或 ssh 时对应项为 nil，检测结果里会说明。
@@ -36,7 +36,7 @@ type Deps struct {
 
 // Item 是一项检测的结果。
 type Item struct {
-	// State：ok 正常；warning 需要注意；error 有问题；unconfigured 还没配置。
+	// State：ok 正常；warning 需要注意；error 有问题；skipped 未检测；unconfigured 还没配置。
 	State  string `json:"state"`
 	Text   string `json:"text"`
 	Detail string `json:"detail,omitempty"`
@@ -44,27 +44,16 @@ type Item struct {
 	Action string `json:"action,omitempty"`
 }
 
-// Summary 是共享目录的概况，每一项是符合条件的共享目录个数。
-type Summary struct {
-	Total        int `json:"total"`
-	Conflicts    int `json:"conflicts"`
-	Problems     int `json:"problems"`
-	Halted       int `json:"halted"`
-	Disconnected int `json:"disconnected"`
-	Missing      int `json:"missing"`
-	Paused       int `json:"paused"`
-}
-
 // Overview 是总览页的全部内容。
 type Overview struct {
-	Checking     bool      `json:"checking,omitempty"`
-	WindowsToMac Item      `json:"windowsToMac"`
-	MacToWindows Item      `json:"macToWindows"`
-	SyncService  Item      `json:"syncService"`
-	Devices      Item      `json:"devices"`
-	Shares       *Summary  `json:"shares,omitempty"`
-	SetupDone    bool      `json:"setupDone"`
-	CheckedAt    time.Time `json:"checkedAt"`
+	Checking     bool              `json:"checking,omitempty"`
+	WindowsToMac Item              `json:"windowsToMac"`
+	MacToWindows Item              `json:"macToWindows"`
+	SyncService  Item              `json:"syncService"`
+	Devices      Item              `json:"devices"`
+	Shares       *sessions.Summary `json:"shares,omitempty"`
+	SetupDone    bool              `json:"setupDone"`
+	CheckedAt    time.Time         `json:"checkedAt"`
 }
 
 // Progress 在每一项检查完成后报告本轮结果。
@@ -81,68 +70,98 @@ func Check(ctx context.Context, d Deps, report Progress) Overview {
 	cfg := d.Store.Get()
 	o := Overview{SetupDone: cfg.SetupDone()}
 
-	items := []struct {
-		title string
-		run   func() Item
-	}{
-		{"检查 Tailscale 和两台电脑是否在线", func() Item { o.Devices = checkDevices(ctx, d, cfg); return o.Devices }},
-		{"测试 Windows 免密登录 Mac", func() Item { o.WindowsToMac = checkWindowsToMac(ctx, d, cfg); return o.WindowsToMac }},
-		{"测试 Mac 免密登录 Windows", func() Item { o.MacToWindows = checkMacToWindows(ctx, d, cfg); return o.MacToWindows }},
-		{"检查同步服务", func() Item {
-			o.SyncService, o.Shares = checkSync(ctx, d, cfg)
-			return o.SyncService
-		}},
+	log := ops.From(ctx)
+	finish := func(item Item) {
+		if report == nil {
+			return
+		}
+		kind := ops.KindInfo
+		if item.State != "ok" {
+			kind = ops.KindWarn
+		}
+		log.Log(kind, "结果："+item.Text)
+		report(o, item)
+	}
+	devices := func() {
+		log.Step("检查 Tailscale 和两台电脑是否在线")
+		o.Devices = checkDevices(ctx, d, cfg)
+		finish(o.Devices)
+	}
+	ssh := func() {
+		log.Step("测试 Windows 免密登录 Mac")
+		checkSSH(ctx, d, cfg, &o, func() {
+			finish(o.WindowsToMac)
+			log.Step("测试 Mac 免密登录 Windows")
+		})
+		finish(o.MacToWindows)
+	}
+	syncService := func() {
+		log.Step("检查同步服务")
+		o.SyncService, o.Shares = checkSync(ctx, d, cfg)
+		finish(o.SyncService)
+		if o.Shares != nil {
+			log.Log(ops.KindInfo, "共享目录："+o.Shares.Text)
+		}
 	}
 	if report != nil {
-		log := ops.From(ctx)
-		for _, it := range items {
-			log.Step(it.title)
-			r := it.run()
-			kind := ops.KindInfo
-			if r.State != "ok" {
-				kind = ops.KindWarn
-			}
-			log.Log(kind, "结果："+r.Text)
-			report(o, r)
-		}
+		devices()
+		ssh()
+		syncService()
 	} else {
 		var wg sync.WaitGroup
-		for _, it := range items {
-			wg.Go(func() { it.run() })
-		}
+		wg.Go(devices)
+		wg.Go(ssh)
+		wg.Go(syncService)
 		wg.Wait()
 	}
 	o.CheckedAt = time.Now()
 	return o
 }
 
-func checkWindowsToMac(ctx context.Context, d Deps, cfg config.Config) Item {
+func checkSSH(ctx context.Context, d Deps, cfg config.Config, o *Overview, next func()) {
+	mac, win := cfg.Mac.SSHAlias, cfg.Windows.MacSideAlias
+	ok := Item{State: "ok", Text: "可以免密登录", Detail: "SSH 别名：" + mac}
+	// 单独限制 SSH 的等待时间，给本地同步服务检查留出时间。
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	switch {
-	case cfg.Mac.SSHAlias == "":
-		return Item{State: "unconfigured", Text: "还没有配置", Detail: "请在新手向导里完成\"Windows → Mac 免密登录\"。", Action: "wizard"}
+	case mac == "":
+		o.WindowsToMac = Item{State: "unconfigured", Text: "还没有配置 Windows 登录 Mac", Action: "wizard"}
 	case d.SSH == nil:
-		return Item{State: "error", Text: "找不到 ssh 程序", Detail: "请在 Windows 设置的\"可选功能\"里安装\"OpenSSH 客户端\"。"}
+		o.WindowsToMac = Item{State: "error", Text: "找不到 ssh 程序", Detail: "请在 Windows 的可选功能里安装 OpenSSH 客户端。"}
+	case win == "":
+		if err := d.SSH.Ping(ctx, mac); err != nil {
+			o.WindowsToMac = Item{State: "error", Text: "无法登录 Mac", Detail: err.Error()}
+		} else {
+			o.WindowsToMac = ok
+		}
+	default:
+		err := d.SSH.Probe(ctx, mac, win, func() {
+			o.WindowsToMac = ok
+			next()
+		})
+		if o.WindowsToMac.State == "ok" {
+			if err != nil {
+				o.MacToWindows = Item{State: "error", Text: "Mac 回连 Windows 检测失败", Detail: err.Error()}
+			} else {
+				o.MacToWindows = Item{State: "ok", Text: "可以免密登录", Detail: "在 Mac 终端输入 ssh " + win + " 即可登录这台 Windows"}
+			}
+			return
+		}
+		o.WindowsToMac = Item{State: "error", Text: "无法登录 Mac"}
+		if err != nil {
+			o.WindowsToMac.Detail = err.Error()
+		}
 	}
-	if err := d.SSH.Ping(ctx, cfg.Mac.SSHAlias); err != nil {
-		return Item{State: "error", Text: "无法登录 Mac", Detail: err.Error()}
+	next()
+	if mac == "" || win == "" {
+		o.MacToWindows = Item{State: "unconfigured", Text: "还没有配置 Mac 登录 Windows", Action: "wizard"}
+	} else {
+		o.MacToWindows = Item{State: "skipped", Text: "未检测", Detail: "未能登录 Mac，已跳过回连测试"}
 	}
-	return Item{State: "ok", Text: "可以免密登录", Detail: "SSH 别名：" + cfg.Mac.SSHAlias}
 }
 
-func checkMacToWindows(ctx context.Context, d Deps, cfg config.Config) Item {
-	switch {
-	case cfg.Mac.SSHAlias == "" || cfg.Windows.MacSideAlias == "":
-		return Item{State: "unconfigured", Text: "还没有配置", Detail: "请在新手向导里完成\"Mac → Windows 免密登录\"。", Action: "wizard"}
-	case d.SSH == nil:
-		return Item{State: "error", Text: "找不到 ssh 程序"}
-	}
-	if err := d.SSH.PingFrom(ctx, cfg.Mac.SSHAlias, cfg.Windows.MacSideAlias); err != nil {
-		return Item{State: "error", Text: "无法从 Mac 登录 Windows", Detail: err.Error()}
-	}
-	return Item{State: "ok", Text: "可以免密登录", Detail: "在 Mac 的终端里输入 ssh " + cfg.Windows.MacSideAlias + " 即可登录这台 Windows"}
-}
-
-func checkSync(ctx context.Context, d Deps, cfg config.Config) (Item, *Summary) {
+func checkSync(ctx context.Context, d Deps, cfg config.Config) (Item, *sessions.Summary) {
 	if d.Mutagen == nil {
 		return Item{State: "error", Text: "找不到内置的 Mutagen", Detail: "请检查 bothside 安装文件夹里是否有 mutagen.exe，必要时重新安装 bothside。"}, nil
 	}
@@ -157,27 +176,8 @@ func checkSync(ctx context.Context, d Deps, cfg config.Config) (Item, *Summary) 
 		return Item{State: "error", Text: "无法读取同步状态", Detail: err.Error()}, nil
 	}
 
-	s := &Summary{}
-	for _, v := range sessions.Views(list, cfg) {
-		s.Total++
-		if len(v.Conflicts) > 0 || v.ExcludedConflicts > 0 {
-			s.Conflicts++
-		}
-		if len(v.Problems) > 0 || v.ExcludedProblems > 0 {
-			s.Problems++
-		}
-		switch v.State {
-		case "halted":
-			s.Halted++
-		case "connecting", "disconnected":
-			s.Disconnected++
-		case "missing":
-			s.Missing++
-		case "paused":
-			s.Paused++
-		}
-	}
-	return Item{State: "ok", Text: "正在运行", Detail: fmt.Sprintf("共 %d 个同步会话", len(list))}, s
+	s := sessions.Summarize(sessions.Views(list, cfg))
+	return Item{State: "ok", Text: "正在运行", Detail: fmt.Sprintf("共 %d 个同步会话", len(list))}, &s
 }
 
 func checkDevices(ctx context.Context, d Deps, cfg config.Config) Item {

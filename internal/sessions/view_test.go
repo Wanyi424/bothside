@@ -107,6 +107,42 @@ func TestConflictsAndProblems(t *testing.T) {
 	if len(v.Problems) != 2 || v.Problems[0].Stage != "写入" || v.Problems[1].Side != "Mac" || v.ExcludedProblems != 3 {
 		t.Errorf("错误列表整理错误：%+v，省略 %d", v.Problems, v.ExcludedProblems)
 	}
+	summary := Summarize([]View{v})
+	if v.State != "issues" || v.StateText != "2 个冲突，5 项同步失败" || summary.Text != v.StateText || summary.Problems != 1 || summary.Conflicts != 1 {
+		t.Errorf("目录和总览必须显示冲突与失败项：%s %+v", v.StateText, summary)
+	}
+}
+
+func TestSyncSummary(t *testing.T) {
+	good := view(session("watching"), testCfg)
+	paused := session("watching")
+	paused.Paused = true
+	failed := session("watching")
+	failed.Beta.ExcludedTransitionProblems = 3
+	problem := view(failed, testCfg)
+	if problem.StateText != "3 项同步失败" || problem.State != "issues" {
+		t.Fatal(problem.StateText)
+	}
+	for _, tc := range []struct {
+		want  string
+		views []View
+	}{
+		{"empty", nil},
+		{"synced", []View{good}},
+		{"syncing", []View{good, view(session("scanning"), testCfg)}},
+		{"paused", []View{view(paused, testCfg)}},
+		{"paused", []View{view(paused, testCfg), good}},
+		{"missing", []View{missingView(config.Share{}, testCfg), good}},
+		{"connecting", []View{good, view(session("connecting-beta"), testCfg)}},
+		{"disconnected", []View{good, view(session("disconnected"), testCfg)}},
+		{"issues", []View{good, problem}},
+		{"halted", []View{problem, view(session("halted-on-root-deletion"), testCfg)}},
+		{"unknown", []View{good, view(session("other"), testCfg)}},
+	} {
+		if got := Summarize(tc.views); got.State != tc.want || got.Text == "" {
+			t.Errorf("want %s: %+v", tc.want, got)
+		}
+	}
 }
 
 func TestModeText(t *testing.T) {

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { api, errorText, type Overview, type SessionView, type Settings } from './api'
+import { api, errorText, type Overview, type Settings } from './api'
 
 // 几个页面共用的数据，每类只有一个定时读取，所有用到它的组件共享结果。
 // 没有组件在用时停止读取；浏览器标签页不在前台时暂停，回到前台立即读取。
@@ -53,7 +53,7 @@ function polled<T>(load: (fresh: boolean) => Promise<T>, intervalMs: number) {
   }
 }
 
-export const sessionsData = polled(() => api.sessions().then((r) => r.sessions), 3000)
+export const sessionsData = polled(api.sessions, 3000)
 export const overviewData = polled<Overview>(api.overview, 15000)
 export const settingsData = polled<Settings>(api.settings, 60000)
 
@@ -64,7 +64,8 @@ export function refreshActive() {
 }
 
 export function useSessions() {
-  return sessionsData.use() as Snapshot<SessionView[]>
+  const snap = sessionsData.use()
+  return { ...snap, data: snap.data?.sessions ?? null, summary: snap.data?.summary }
 }
 export function useOverview() {
   return overviewData.use()

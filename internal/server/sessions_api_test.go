@@ -40,9 +40,9 @@ func TestSharedSessionMonitor(t *testing.T) {
 	first()
 	for status, want := range map[string]string{"connecting-beta": "connecting", "watching": "synced"} {
 		update([]mutagen.Session{{Identifier: "demo", Status: status}})
-		var list []struct{ State string }
-		if err := json.Unmarshal(s.hub.take(sub)["sessions"], &list); err != nil || len(list) != 1 || list[0].State != want {
-			t.Errorf("会话变化未推送：%v %v", list, err)
+		var snapshot sessionsResponse
+		if err := json.Unmarshal(s.hub.take(sub)["sessionState"], &snapshot); err != nil || len(snapshot.Sessions) != 1 || snapshot.Sessions[0].State != want || snapshot.Summary.State != want {
+			t.Errorf("会话变化未推送：%v %v", snapshot, err)
 		}
 		cached, err := s.sessionCache.get(t.Context())
 		if err != nil || len(cached) != 1 || cached[0].Status != status || m.calls != 0 {

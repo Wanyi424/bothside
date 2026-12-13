@@ -4,12 +4,57 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"bothside/internal/config"
 	"bothside/internal/mutagen"
 	"bothside/internal/tailscale"
 )
+
+type countingSSH struct {
+	fakePinger
+	pings, probes int
+}
+
+func (s *countingSSH) Ping(context.Context, string) error { s.pings++; return s.toMac }
+func (s *countingSSH) Probe(ctx context.Context, via, target string, onMac func()) error {
+	s.probes++
+	return s.fakePinger.Probe(ctx, via, target, onMac)
+}
+
+func TestOneLoginAndIndependentSyncResult(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ssh  fakePinger
+		want []string
+	}{
+		{"forward fails", fakePinger{toMac: errors.New("timeout")}, []string{"ok", "error", "skipped", "ok"}},
+		{"reverse fails", fakePinger{fromMac: errors.New("timeout")}, []string{"ok", "ok", "error", "ok"}},
+		{"both pass", fakePinger{}, []string{"ok", "ok", "ok", "ok"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ssh := &countingSSH{fakePinger: tc.ssh}
+			d := Deps{Store: store(t, func(c *config.Config) {
+				c.Mac.SSHAlias, c.Mac.TailscaleIP, c.Windows.MacSideAlias = "mac", "100.64.0.2", "win"
+			}), SSH: ssh, Tailscale: tsStatus(true), Mutagen: fakeLister{list: []mutagen.Session{{Name: "a", Status: "connecting-beta"}}}}
+			var states []string
+			o := Check(t.Context(), d, func(o Overview, i Item) {
+				states = append(states, i.State)
+				if len(states) == 2 && o.MacToWindows.State != "" {
+					t.Error("回连尚未执行就出现了检测结果")
+				}
+			})
+			if !reflect.DeepEqual(states, tc.want) || o.Shares == nil || o.Shares.State != "connecting" || ssh.pings != 0 || ssh.probes != 1 {
+				t.Fatalf("检查步骤 %v，同步状态 %+v，SSH 调用 %+v", states, o.Shares, ssh)
+			}
+			bg := Check(t.Context(), d, nil)
+			if bg.MacToWindows != o.MacToWindows || bg.WindowsToMac != o.WindowsToMac || ssh.pings != 0 || ssh.probes != 2 {
+				t.Error("后台检测与手动检测不一致")
+			}
+		})
+	}
+}
 
 type fakeLister struct {
 	list []mutagen.Session
@@ -20,8 +65,14 @@ func (f fakeLister) List(context.Context) ([]mutagen.Session, error) { return f.
 
 type fakePinger struct{ toMac, fromMac error }
 
-func (f fakePinger) Ping(context.Context, string) error             { return f.toMac }
-func (f fakePinger) PingFrom(context.Context, string, string) error { return f.fromMac }
+func (f fakePinger) Ping(context.Context, string) error { return f.toMac }
+func (f fakePinger) Probe(_ context.Context, _, _ string, onMac func()) error {
+	if f.toMac != nil {
+		return f.toMac
+	}
+	onMac()
+	return f.fromMac
+}
 
 func store(t *testing.T, fn func(*config.Config)) *config.Store {
 	t.Helper()

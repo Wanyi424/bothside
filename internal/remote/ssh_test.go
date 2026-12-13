@@ -7,8 +7,41 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestProbeDirections(t *testing.T) {
+	for _, tc := range []struct {
+		name, outer, inner, message string
+		ready                       bool
+	}{
+		{"both", "", "printf 'ok\\r\\n'", "", true},
+		{"outer255", "exit 255", "exit 0", "Windows 登录 Mac 失败", false},
+		{"inner255", "", "echo 'Operation timed out' >&2; exit 255", "Mac 登录 Windows 失败", true},
+		{"lostAfterLogin", "echo bothside-mac-ready; exit 255", "exit 0", "未收到回连结果", true},
+		{"wrongResponse", "", "echo okay", "未收到 Windows 的登录确认", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := fakeSSH(t)
+			dir := t.TempDir()
+			if tc.outer != "" {
+				if err := os.WriteFile(s.exe, []byte("#!/bin/sh\n"+tc.outer+"\n"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\n"+tc.inner+"\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			count := 0
+			err := s.Probe(t.Context(), "mac", "win", func() { count++ })
+			if (count == 1) != tc.ready || (tc.message == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.message)) {
+				t.Fatalf("Mac 登录回调 %d 次，结果 %v", count, err)
+			}
+		})
+	}
+}
 
 // fakeSSH 模拟 ssh：跳过选项和主机名，把最后一个参数（远程命令）交给本机的 sh 执行，标准输入原样传过去。
 // 用来检查脚本、参数引号和标准输入的传递方式，相当于把本机当作 Mac。

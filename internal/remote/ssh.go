@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"bothside/internal/ops"
 	"bothside/internal/proc"
 )
 
@@ -41,7 +43,7 @@ func (s *SSH) Path() string { return s.exe }
 
 // RunError 是远程命令失败时的详细信息。
 type RunError struct {
-	// ExitCode 为 255 表示 SSH 本身连接或登录失败；其他值是远程脚本的退出码。
+	// 内外两层 SSH 都可能返回 255，不能仅凭退出码判断失败方向。
 	ExitCode int
 	Stderr   string
 	Err      error
@@ -60,13 +62,14 @@ func (e *RunError) Error() string {
 
 func (e *RunError) Unwrap() error { return e.Err }
 
-// SSHFailed 表示失败发生在 SSH 连接或登录阶段，远程脚本根本没有运行。
-func (e *RunError) SSHFailed() bool { return e.ExitCode == 255 }
-
 // Run 在 host（SSH 别名）指向的电脑上用 sh 执行 script，args 依次作为 $1、$2…… 传入。
 // 脚本通过标准输入传过去（sh -s），命令行上只有加了引号的参数：多行脚本不必经过
 // Windows 命令行的转义，路径里有空格或特殊字符也不会出问题。
 func (s *SSH) Run(ctx context.Context, host, script string, args ...string) ([]byte, error) {
+	return s.run(ctx, host, script, nil, args...)
+}
+
+func (s *SSH) run(ctx context.Context, host, script string, progress io.Writer, args ...string) ([]byte, error) {
 	remote := "sh -s"
 	if len(args) > 0 {
 		remote += " --"
@@ -81,6 +84,9 @@ func (s *SSH) Run(ctx context.Context, host, script string, args ...string) ([]b
 	cmd.Stdin = strings.NewReader(script + "\n")
 	cmd.Script = script
 	cmd.Stdout = &stdout
+	if progress != nil {
+		cmd.Stdout = io.MultiWriter(&stdout, progress)
+	}
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		code := -1
@@ -126,17 +132,43 @@ func (s *SSH) Ping(ctx context.Context, host string) error {
 
 // PingFrom 先登录 via（Mac），再从那里登录 target（Mac 上指向 Windows 的别名），检查反向链路。
 func (s *SSH) PingFrom(ctx context.Context, via, target string) error {
-	out, err := s.Run(ctx, via, `ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$1" echo ok`, target)
+	return s.Probe(ctx, via, target, func() {})
+}
+
+// Probe 在同一条 SSH 连接里检查两个方向。Mac 先确认脚本已启动，
+// 再执行内层 SSH。将回连失败映射为 1，保留 255 表示外层连接中断。
+func (s *SSH) Probe(ctx context.Context, via, target string, onMac func()) error {
+	const script = `echo bothside-mac-ready
+ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$1" echo ok || exit 1`
+	ready := false
+	lines := ops.NewLineWriter(func(line string) {
+		if !ready && line == "bothside-mac-ready" {
+			ready = true
+			onMac()
+		}
+	}, nil)
+	out, err := s.run(ctx, via, script, lines, target)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if ready {
+			return errors.New("已登录 Mac，等待回连 Windows 的结果超时")
+		}
+		return errors.New("Windows 登录 Mac 超时")
+	}
+	if !ready {
+		if err != nil {
+			return fmt.Errorf("Windows 登录 Mac 失败：%w", err)
+		}
+		return errors.New("未收到 Mac 的登录确认")
+	}
 	if err != nil {
 		var re *RunError
-		if errors.As(err, &re) && !re.SSHFailed() {
-			// 第一段（Windows → Mac）是通的，失败的是 Mac → Windows 这一段。
+		if errors.As(err, &re) && re.ExitCode == 1 {
 			return fmt.Errorf("Mac 登录 Windows 失败：%w", err)
 		}
-		return fmt.Errorf("无法先登录到 Mac，反向链路无法检测：%w", err)
+		return fmt.Errorf("与 Mac 的连接中断，未收到回连结果：%w", err)
 	}
-	if !strings.HasPrefix(strings.TrimSpace(string(out)), "ok") {
-		return fmt.Errorf("登录成功，但返回内容不对：%q", string(out))
+	if !strings.HasSuffix(strings.TrimSpace(string(out)), "\nok") {
+		return errors.New("未收到 Windows 的登录确认")
 	}
 	return nil
 }
