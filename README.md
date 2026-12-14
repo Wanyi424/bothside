@@ -40,3 +40,9 @@ go test ./internal/...              # 自动测试（不需要 Windows）
 ### 关于 `web/.npmrc`
 
 在 WSL 中访问 Windows 磁盘（`/mnt/d` 等）时，可能不允许修改文件权限，npm 创建命令快捷方式会失败。所以项目关闭了这一功能（`bin-links=false`），构建脚本直接用 `node` 运行 TypeScript 和 Vite。
+
+## 许可证
+
+[GNU AGPL-3.0](LICENSE)。修改后的版本如果分发给别人，或者通过网络提供给别人使用，必须以同样的许可证公开全部源码。
+
+安装包里内置的 [Mutagen](https://github.com/mutagen-io/mutagen) 是独立的程序，使用它自己的许可证。
