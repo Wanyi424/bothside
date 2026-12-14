@@ -1,0 +1,375 @@
+/* 目录颜色由用途决定。界面和浮层从中性色阶取值，状态色来自 Radix。 */
+@import '@radix-ui/colors/gray.css';
+@import '@radix-ui/colors/gray-dark.css';
+@import '@radix-ui/colors/green.css';
+@import '@radix-ui/colors/green-dark.css';
+@import '@radix-ui/colors/orange.css';
+@import '@radix-ui/colors/orange-dark.css';
+@import '@radix-ui/colors/red.css';
+@import '@radix-ui/colors/red-dark.css';
+
+@import '@radix-ui/colors/lime.css';
+@import '@radix-ui/colors/tomato.css';
+@import '@radix-ui/colors/iris.css';
+@import '@radix-ui/colors/cyan.css';
+@import '@radix-ui/colors/amber.css';
+@import '@radix-ui/colors/sand.css';
+@import '@radix-ui/colors/sand-dark.css';
+
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 100 800;
+  font-style: normal;
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --font:
+    Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    sans-serif;
+  --mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Microsoft YaHei UI', monospace;
+  --safe-ink: color-mix(in srgb, var(--green-11) 80%, var(--green-12));
+  --warn-ink: color-mix(in srgb, var(--orange-11) 81%, var(--orange-12));
+  --error: var(--red-11);
+  --error-ink: color-mix(in srgb, var(--red-11) 88%, var(--red-12));
+  --negative-bg: var(--red-11);
+  --mask: rgb(13 16 24 / 0.23);
+  --shadow: 0 12px 44px -12px rgb(0 0 0 / 0.19), 0 2px 8px rgb(0 0 0 / 0.045);
+  --ease: cubic-bezier(0.2, 0.76, 0.26, 1);
+  --quick: 150ms var(--ease);
+  --pad: 28px;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --negative-bg: var(--red-10);
+  --mask: rgb(0 0 0 / 0.52);
+  --shadow: 0 14px 56px -10px rgb(0 0 0 / 0.62), 0 2px 4px rgb(0 0 0 / 0.14);
+}
+/* 颜色只标识对应目录；状态始终同时使用形状和文字。 */
+:root {
+  --p-lime: color-mix(in oklab, var(--lime-9) 84%, #c5ff34);
+  --p-tangerine: color-mix(in oklab, var(--tomato-9) 62%, #ffac74);
+  --p-lilac: color-mix(in oklab, var(--iris-8) 55%, #d5afff);
+  --p-sea: color-mix(in oklab, var(--cyan-8) 58%, #91ebd8);
+  --p-honey: color-mix(in oklab, var(--amber-8) 70%, #ffe6a5);
+  --print-black: #131410;
+  --accent: var(--p-lime);
+  --width: min(calc(100% - 11.4vw), 1276px);
+  --mast: clamp(72px, 9.8vh, 92px);
+  --in: cubic-bezier(0.19, 0.91, 0.22, 1);
+  --out: cubic-bezier(0.55, 0.05, 0.72, 0.43);
+  --glide: 0.5s var(--in);
+  --swift: 0.28s var(--in);
+}
+:root[data-ink='tangerine'] {
+  --accent: var(--p-tangerine);
+}
+:root[data-ink='lilac'] {
+  --accent: var(--p-lilac);
+}
+:root[data-ink='sea'] {
+  --accent: var(--p-sea);
+}
+:root[data-ink='honey'] {
+  --accent: var(--p-honey);
+}
+:root[data-theme='light'],
+:root[data-theme='system']:not(.dark) {
+  --paper: var(--sand-2);
+  --panel: white;
+  --ink: var(--print-black);
+  --text: var(--sand-12);
+  --muted: var(--sand-11);
+  --line: var(--sand-6);
+  --hover: var(--sand-3);
+  --subtle: var(--sand-4);
+  --tint: color-mix(in oklab, var(--accent) 45%, black);
+  --off: var(--sand-5);
+  --rail: var(--sand-7);
+  --track-fill: var(--sand-3);
+}
+:root[data-theme='dark'] {
+  /* 预留一档更深的凹面给录入区和终端。2–6 为不同高度的表面，7–9 为边缘，10–12 为文字。 */
+  --graphite-1: #16181b;
+  --graphite-2: #1c1e21;
+  --graphite-3: #282b30;
+  --graphite-4: #303339;
+  --graphite-5: #393d43;
+  --graphite-6: #464b53;
+  --graphite-7: #616771;
+  --graphite-8: #8a919d;
+  --graphite-9: #a5acb7;
+  --graphite-10: #bcc3cc;
+  --graphite-11: #dce0e6;
+  --graphite-12: #eceef2;
+  --paper: var(--graphite-2);
+  --panel: var(--graphite-3);
+  --text: var(--graphite-11);
+  --ink: var(--graphite-12);
+  --muted: var(--graphite-10);
+  --line: color-mix(in srgb, var(--graphite-6) 83%, var(--graphite-5));
+  --hover: var(--graphite-4);
+  --subtle: var(--graphite-5);
+  --tint: var(--accent);
+  --off: color-mix(in srgb, var(--graphite-7) 80%, var(--graphite-8));
+  --rail: var(--graphite-7);
+  --track-fill: var(--graphite-5);
+}
+:root[data-theme] {
+  --border: var(--line);
+  --rule: var(--line);
+  --r: 10px;
+  --radius: 22px;
+  --accent-wash: color-mix(in oklab, var(--accent) 14%, var(--panel));
+  --focus-halo: color-mix(in oklab, var(--accent) 13%, transparent);
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  color: var(--text);
+  background: var(--paper);
+  -webkit-text-size-adjust: 100%;
+  scroll-padding: 85px 0 32px;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  font: 14px/1.55 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+html {
+  scrollbar-width: none;
+}
+html::-webkit-scrollbar {
+  display: none;
+}
+html,
+body {
+  min-width: 0;
+}
+button,
+input,
+textarea {
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  background: none;
+}
+button,
+a {
+  color: inherit;
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+a {
+  text-decoration: none;
+}
+button {
+  text-align: inherit;
+  transition:
+    color var(--quick),
+    background-color var(--quick),
+    border-color var(--quick),
+    opacity var(--quick),
+    transform var(--quick);
+}
+button:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+button:active:enabled,
+.btn:active {
+  transform: scale(0.975);
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+summary:focus-visible,
+[tabindex='0']:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd,
+pre {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 640;
+  line-height: 1.34;
+  color: var(--ink);
+}
+h1 {
+  font-size: 26px;
+}
+h2 {
+  font-size: 21px;
+}
+h3 {
+  font-size: 16px;
+}
+svg {
+  display: block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+svg.lucide:not([stroke-width='1.65']):not([stroke-width='1.9']) {
+  stroke-width: 1.78;
+}
+code,
+pre,
+.mono {
+  font-family: var(--mono);
+  font-feature-settings: 'liga' 0;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+small,
+.small {
+  font-size: 12.5px;
+}
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.muted {
+  color: var(--muted);
+}
+.accent {
+  color: var(--tint);
+}
+.green {
+  color: var(--safe-ink);
+}
+.danger-text {
+  color: var(--error-ink);
+}
+.spin {
+  animation: spin 1.1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes drawer-enter {
+  from {
+    opacity: 0.6;
+    transform: translateX(26px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --pad: 22px;
+  }
+}
+@media (max-width: 470px) {
+  :root {
+    --pad: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.page-scrollbar {
+  position: fixed;
+  top: 4px;
+  right: 0;
+  bottom: 4px;
+  z-index: 70;
+  width: 14px;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.page-scrollbar.is-active {
+  opacity: 1;
+  transition-duration: 0.1s;
+}
+.page-scrollbar__thumb {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  width: 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 32%, transparent);
+  cursor: default;
+  transition:
+    width 0.15s var(--ease),
+    right 0.15s var(--ease),
+    background 0.15s;
+  will-change: transform;
+}
+.page-scrollbar:hover .page-scrollbar__thumb,
+.page-scrollbar.is-dragging .page-scrollbar__thumb {
+  right: 2px;
+  width: 9px;
+  background: color-mix(in srgb, var(--ink) 50%, transparent);
+}
+@media (hover: none) {
+  .page-scrollbar {
+    pointer-events: none;
+  }
+}

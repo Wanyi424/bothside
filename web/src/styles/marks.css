@@ -1,0 +1,329 @@
+:root {
+  --p-plain: color-mix(in oklab, var(--p-sea) 12%, #e0e2da);
+}
+:root[data-ink='plain'] {
+  --accent: var(--p-plain);
+}
+.plain {
+  --face: var(--p-plain);
+}
+.sleeve .jacket-copy {
+  width: 57%;
+  min-width: 0;
+}
+.sleeve[data-selected='true'] .jacket-copy > b {
+  max-width: 81%;
+}
+.sleeve-status .share-pct {
+  font-weight: 630;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+  letter-spacing: -0.01em;
+}
+.print-stage {
+  width: 38%;
+  height: 100%;
+  right: 3.2%;
+  top: 0;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--print-black);
+  isolation: isolate;
+  pointer-events: auto;
+}
+.print {
+  display: block;
+  fill: currentColor;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+}
+.print-stage .print {
+  height: 82%;
+  width: 94%;
+  flex: none;
+  transform-origin: center;
+  transition: transform 0.68s var(--in);
+}
+.print .paper-cut {
+  fill: var(--face);
+}
+.print .sheet,
+.print .iris-ray {
+  stroke: var(--face);
+  stroke-width: 4.6px;
+  stroke-linejoin: round;
+}
+.print-stage.motif-design .print {
+  height: 84%;
+  width: 99%;
+}
+.print-stage.motif-docs .print {
+  height: 79%;
+  transform: rotate(-7deg);
+}
+.print-stage.motif-code .print {
+  width: 96%;
+  height: 75%;
+}
+.print-stage.motif-archive .print {
+  height: 80%;
+  transform: rotate(4deg);
+}
+.print-stage.motif-photo .print {
+  height: 78%;
+  transform: rotate(-6deg);
+}
+.sleeve[data-selected='true'] .print-stage .print {
+  transform: rotate(0) scale(1.025);
+}
+.sleeve[data-selected='true'] .print-stage.motif-code .print {
+  transform: rotate(-5deg);
+}
+.sleeve .print-stage .petal-ring {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.sleeve[data-selected='true'] .petal-ring {
+  animation: revolve 58s linear infinite;
+}
+.sleeve[data-playing='false'] .petal-ring {
+  animation-play-state: paused;
+}
+.print
+  :is(
+    .pen-head,
+    .inner-leaf,
+    .middle-leaf,
+    .outer-leaf,
+    .syntax-left,
+    .syntax-slash,
+    .syntax-right,
+    .box-top,
+    .shutter-button,
+    .iris,
+    .iris-hole,
+    .folder-paper,
+    .folder-front
+  ) {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    transform 0.52s var(--in),
+    scale 0.52s var(--in),
+    translate 0.52s var(--in);
+}
+.print .pen-head {
+  transform-origin: 50% 74%;
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .pen-head {
+  transform: rotate(-16deg) translateY(-3px);
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .inner-leaf {
+  transform: skewX(1.7deg) rotate(-7deg);
+  transform-origin: bottom right;
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .middle-leaf {
+  transform: rotate(-4deg);
+  transform-origin: bottom right;
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .outer-leaf {
+  transform: rotate(-1.7deg);
+  transform-origin: bottom right;
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .syntax-left {
+  transform: translateX(-7px);
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .syntax-right {
+  transform: translateX(7px);
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .syntax-slash {
+  transform: rotate(-16.5deg) scale(0.9);
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .shutter-button {
+  transform: translateY(5px);
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .iris {
+  transform: rotate(57deg);
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .iris-hole {
+  scale: 1.38;
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .box-top {
+  transform: translateY(-9px) rotate(-4deg);
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .folder-paper {
+  transform: translateY(-13px);
+}
+:is(.sleeve, .mark-options button):is(:hover, :focus-visible) .folder-front {
+  transform: skewX(-4deg);
+}
+.sleeve[data-selected='true'] .jacket-copy {
+  width: 60%;
+}
+.sleeve:has(.motif-design) .jacket-copy {
+  width: 56%;
+}
+
+.mark-swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--face);
+  color: var(--print-black);
+  flex: none;
+}
+.mark-swatch svg {
+  width: 83%;
+  height: 82%;
+}
+.preview-print {
+  background: var(--face);
+  color: var(--print-black);
+  height: 132px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 16px;
+  transition: background-color 0.32s var(--in);
+  padding: 0 22px;
+}
+.preview-print b {
+  display: block;
+  font-size: 23px;
+  font-weight: 660;
+  letter-spacing: -0.03em;
+}
+.preview-print > :first-child {
+  width: 54%;
+  min-width: 0;
+}
+.preview-print span {
+  font-size: 13px;
+}
+.preview-picture {
+  position: absolute;
+  right: 4%;
+  width: 37%;
+  height: 80%;
+}
+.preview-picture svg {
+  height: 100%;
+  width: 100%;
+}
+.mark-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 17px;
+}
+.mark-options button {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 9px;
+  gap: 9px;
+  line-height: 1.35;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-weight: 540;
+  font-size: 14px;
+}
+.mark-options button[aria-pressed='true'] {
+  border-color: var(--ink);
+}
+.mark-options button:hover {
+  background: var(--hover);
+}
+.mark-options button:hover .print {
+  transform: scale(1.12);
+}
+.mark-options .print {
+  transition: transform 0.42s var(--in);
+}
+.mark-options .auto-mark {
+  grid-column: 1/-1;
+  padding: 13px;
+}
+.mark-options .auto-mark span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+@media (max-width: 1180px) {
+  .sleeve[data-selected='true'] .jacket-copy > b {
+    max-width: 85%;
+  }
+  .sleeve[data-selected='true'] .jacket-copy {
+    width: 64%;
+  }
+  .sleeve:has(.motif-design) .jacket-copy {
+    width: 56%;
+  }
+  .sleeve .jacket-stats {
+    font-size: 12px;
+  }
+}
+@media (max-width: 980px) and (min-width: 781px) {
+  .sleeve[data-selected='true'] .jacket-copy > b {
+    max-width: 91%;
+  }
+  .sleeve[data-selected='true'] .jacket-copy {
+    width: 63%;
+  }
+
+  .jacket-stats span:first-child {
+    display: none;
+  }
+  .jacket-stats span:last-child {
+    display: block;
+  }
+}
+@media (max-width: 780px) {
+  .sleeve[data-selected='true'] .jacket-copy,
+  .sleeve:has(.motif-design) .jacket-copy {
+    width: 60%;
+  }
+  .print-stage {
+    right: 4%;
+    width: 35%;
+  }
+  .sleeve[data-selected='true'] .jacket-copy > b {
+    max-width: 96%;
+  }
+  .sleeve-status {
+    gap: 5px;
+    font-size: 12px;
+  }
+  .sleeve-status .share-pct {
+    margin-left: 0;
+  }
+  .sleeve-status .dancing-bars {
+    width: 14px;
+  }
+}
+@media (max-width: 470px) {
+  .mark-options button:not(.auto-mark) {
+    flex-direction: column;
+    padding: 10px 4px;
+    gap: 7px;
+  }
+  .mark-options button {
+    font-size: 13px;
+  }
+  .preview-print {
+    height: 104px;
+  }
+  .preview-print b {
+    font-size: 19px;
+  }
+}

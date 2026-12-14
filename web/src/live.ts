@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api, UNAUTHORIZED_EVENT, type OpSummary, type WizardState } from './api'
-import { overviewData, refreshActive, sessionsData } from './data'
+import { clearData, overviewData, refreshActive, sessionsData } from './data'
 
 // 全局推送还会直接更新连接页和共享目录使用的数据。
 type LiveState = {
@@ -74,6 +74,7 @@ export function disconnectLive() {
   document.removeEventListener('visibilitychange', reconcile)
   source?.close()
   source = null
+  clearData()
   set({ connected: false, ops: null, wizard: null })
 }
 
@@ -92,7 +93,7 @@ export function noteOpStarted(op: OpSummary) {
 }
 
 // onOpFinished 在某个操作结束时调用一次 cb（依据推送的操作列表，不额外建立连接）。
-export function onOpFinished(id: string, cb: (op: OpSummary) => void): () => void {
+export function onOpFinished(id: string, cb: (op: OpSummary) => void): (() => void) | undefined {
   let done = false
   const check = () => {
     if (done) return
@@ -105,6 +106,7 @@ export function onOpFinished(id: string, cb: (op: OpSummary) => void): () => voi
   }
   listeners.add(check)
   check()
+  if(done)return
   return () => {
     done = true
     listeners.delete(check)

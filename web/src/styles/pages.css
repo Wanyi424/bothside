@@ -1,0 +1,232 @@
+.form-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.password-form {
+  display: grid;
+  gap: 18px;
+}
+.password-field {
+  position: relative;
+  width: 100%;
+}
+.password-field .input {
+  padding-right: 44px;
+}
+.password-field .icon-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.login,
+.splash {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 100dvh;
+  padding: 28px;
+}
+.splash {
+  gap: 24px;
+}
+.splash .wordmark {
+  justify-self: center;
+}
+.login__theme {
+  position: absolute;
+  top: 24px;
+  right: max(5vw, 16px);
+}
+.login__card {
+  width: min(344px, 100%);
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  margin-bottom: min(10vh, 76px);
+}
+.login-pair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.login-pair > span:not(.bridge) {
+  width: 70px;
+  height: 70px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--print-black);
+  background: var(--p-lime);
+  transform: rotate(-10deg);
+  transition: transform var(--glide);
+}
+.login-pair > span:last-child {
+  background: var(--p-sea);
+  transform: rotate(10deg);
+}
+.login__card:focus-within .login-pair > span:not(.bridge) {
+  transform: rotate(0);
+}
+.login-pair .bridge i {
+  width: 5px;
+  height: 5px;
+}
+.login__title {
+  font: 750 44px/1.1 var(--font);
+  color: var(--ink);
+  letter-spacing: -0.065em;
+  margin: 28px 0 34px;
+}
+.login__field {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 11px;
+  background: var(--panel);
+  padding: 6px 6px 6px 18px;
+  border-radius: 19px;
+  border: 1px solid var(--control-line);
+  color: var(--muted);
+}
+.login__field:focus-within {
+  border-color: var(--tint);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 16%, transparent);
+}
+.login__field input {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  outline: 0;
+  font-size: 16px;
+}
+.login__field .btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+}
+.login__field.is-error {
+  border-color: var(--error-ink);
+}
+.login__note {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.7;
+  text-align: center;
+}
+.login__note.is-error {
+  color: var(--error-ink);
+}
+.loading-state {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-height: 52vh;
+  color: var(--muted);
+}
+.advisory,
+.manual-note,
+.share-alert {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  font-size: 14px;
+  line-height: 1.65;
+  border-radius: 14px;
+  padding: 12px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.advisory {
+  width: var(--width);
+  margin: 18px auto 0;
+}
+.advisory > span,
+.manual-note > span {
+  flex: 1;
+}
+.advisory svg,
+.share-alert {
+  color: var(--warn-ink);
+}
+.advisory .btn svg {
+  color: inherit;
+}
+.share-alert,
+.manual-note {
+  margin-top: 16px;
+  font-size: 13px;
+}
+.share-alert {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  border-color: var(--control-line);
+}
+.share-alert code {
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.checklist {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  display: grid;
+  gap: 11px;
+}
+.checklist li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-size: 13px;
+}
+.checklist__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--error-ink);
+  flex-shrink: 0;
+}
+.checklist .is-ok .checklist__dot {
+  background: var(--safe-ink);
+}
+.checklist__label {
+  color: var(--text);
+}
+.checklist__text {
+  margin-left: auto;
+  max-width: 57%;
+  text-align: right;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.checklist .is-bad .checklist__text {
+  color: var(--error-ink);
+}
+@media (max-width: 510px) {
+  .checklist li {
+    flex-wrap: wrap;
+    gap: 5px 9px;
+  }
+  .checklist__text {
+    flex: 1 0 100%;
+    padding-left: 16px;
+    text-align: left;
+    max-width: 100%;
+  }
+  .advisory,
+  .manual-note {
+    padding: 11px;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .login {
+    padding: 18px;
+  }
+}

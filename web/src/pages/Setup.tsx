@@ -3,14 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errorText, type SessionInfo, type Settings, type WizardState, type WizardStep } from '../api'
 import { formatClock, formatDuration } from '../format'
 import { useLive } from '../live'
-import { openActivity } from '../ops/activity'
-import { OpPanel } from '../ops/OpPanel'
-import { href } from '../route'
-import { ThemeToggle } from '../ui/ThemeToggle'
-import { Button, LinkButton } from '../ui/Button'
-import { Copyable, Logo, Multiline } from '../ui/display'
-import { IconCheck, IconCircleAlert, IconMac, IconRefresh, IconSpinner, IconWarning, IconWindows, IconX } from '../ui/icons'
-import { toast } from '../ui/Toast'
+import { useUI } from '../panel'
+import { goTo } from '../route'
+import { ThemeButton, Wordmark } from './Header'
+import { Button, Copy, Platform } from '../ui/controls'
+import { Check, CircleAlert, RefreshCw, LoaderCircle, TriangleAlert, X } from 'lucide-react'
+import { Job } from './JobView'
 import { StepAction } from './setup/steps'
 
 // 设置向导：顶部是一座正在搭建的桥，左右是两台电脑，四个阶段是桥上的四个节点，
@@ -18,13 +16,13 @@ import { StepAction } from './setup/steps'
 //   - 打开时自动从头检测，遇到第一个需要处理的地方就停下；
 //   - 同一时间只有一个检测或执行；检测进行中当前阶段保持不变，页面不会跳。
 
-type Stage = { id: string; title: string; steps: string[]; intro: string }
+type Stage = { id: string; title: string; steps: string[] }
 
 const STAGES: Stage[] = [
-  { id: 'password', title: '访问密码', steps: ['password'], intro: '从 Mac 打开控制面板时要用到它。' },
-  { id: 'connect', title: '找到 Mac', steps: ['tailscale', 'mac', 'remote-login'], intro: '两台电脑通过 Tailscale 互相找到，在哪个网络下都一样。' },
-  { id: 'keys', title: '互相免密登录', steps: ['win-to-mac', 'mac-key', 'windows-ssh', 'mac-to-win'], intro: '同步靠 Windows 登录 Mac；出门只带 Mac 时，靠 Mac 登录 Windows。已有的密钥和别名都会沿用。' },
-  { id: 'finish', title: '开始同步', steps: ['sync'], intro: '启动同步服务。' },
+  { id: 'password', title: '访问密码', steps: ['password'] },
+  { id: 'connect', title: '找到 Mac', steps: ['tailscale', 'mac', 'remote-login'] },
+  { id: 'keys', title: '互相免密登录', steps: ['win-to-mac', 'mac-key', 'windows-ssh', 'mac-to-win'] },
+  { id: 'finish', title: '开始同步', steps: ['sync'] },
 ]
 
 const STEP_TITLES: Record<string, string> = {
@@ -42,6 +40,7 @@ const STEP_TITLES: Record<string, string> = {
 type StageStatus = 'done' | 'current' | 'pending' | 'error'
 
 export function Setup({ session, onChanged }: { session: SessionInfo; onChanged: () => Promise<void> }) {
+  const { notify } = useUI()
   const live = useLive()
   const [initial, setInitial] = useState<WizardState | null>(null)
   const [startError, setStartError] = useState('')
@@ -58,8 +57,9 @@ export function Setup({ session, onChanged }: { session: SessionInfo; onChanged:
       try {
         const st = await api.wizard()
         setInitial(st)
-        if (st.busy && st.running) {
-          setScanned(true)
+        if (st.busy && st.opId) {
+          setScanned(!!st.running)
+          if (!st.running) setFirstCheck(st.opId)
           return
         }
         setFirstCheck((await api.wizardCheck('password')).opId)
@@ -87,41 +87,49 @@ export function Setup({ session, onChanged }: { session: SessionInfo; onChanged:
   // 当前阶段和"全部完成"只在没有检测、执行进行时更新，检测过程中页面保持不动。
   const liveCurrent = (STAGES.find((st) => stageStatus(st) !== 'done') ?? STAGES[STAGES.length - 1]).id
   const liveAllDone = !!wizard && wizard.steps.length > 0 && wizard.steps.every((s) => s.status === 'done')
-  const [settled, setSettled] = useState({ current: liveCurrent, allDone: liveAllDone, statuses: {} as Record<string, StageStatus> })
+  const [settled, setSettled] = useState({
+    current: liveCurrent,
+    allDone: liveAllDone,
+    statuses: {} as Record<string, StageStatus>,
+  })
   useEffect(() => {
     if (busy) return
     if (settled.current !== liveCurrent) setViewing(null)
-    setSettled({ current: liveCurrent, allDone: liveAllDone, statuses: Object.fromEntries(STAGES.map((st) => [st.id, stageStatus(st)])) })
+    setSettled({
+      current: liveCurrent,
+      allDone: liveAllDone,
+      statuses: Object.fromEntries(STAGES.map((st) => [st.id, stageStatus(st)])),
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, liveCurrent, liveAllDone])
   const current = STAGES.find((st) => st.id === settled.current) ?? STAGES[0]
   const allDone = settled.allDone && scanned
+  useEffect(() => {
+    if (allDone) void onChanged()
+  }, [allDone, onChanged])
   const shown = STAGES.find((st) => st.id === viewing) ?? current
 
   const check = async (from: string) => {
     try {
       await api.wizardCheck(from)
     } catch (e) {
-      toast.error(errorText(e))
+      notify(errorText(e), true)
     }
   }
   const run = async (stepId: string, input?: unknown) => {
     try {
       await api.wizardRun(stepId, input ?? {})
     } catch (e) {
-      toast.error(errorText(e))
+      notify(errorText(e), true)
     }
   }
 
   return (
     <div className={`setup ${allDone ? 'setup--done' : ''}`}>
       <header className="setup__top">
-        <a className="wordmark" href="#/">
-          <Logo size={24} />
-          <span>bothside</span>
-        </a>
+        <Wordmark go={() => goTo({ page: 'sync' })} />
         <div className="setup__top-end">
-          <ThemeToggle />
+          <ThemeButton />
           <a className="text-btn text-btn--quiet" href="#/">
             {session.setupDone ? '返回控制面板' : '稍后再设置'}
           </a>
@@ -138,20 +146,23 @@ export function Setup({ session, onChanged }: { session: SessionInfo; onChanged:
       />
 
       <main className="setup__stage">
-        {startError && <p className="error-text">无法开始检测：{startError}</p>}
+        {startError && (
+          <div className="setup-error">
+            <p className="error-line">{startError}</p>
+            <Button onClick={() => location.reload()}>重试</Button>
+          </div>
+        )}
         <AnimatePresence mode="wait">
-          {!wizard || !scanned ? (
+          {startError ? null : !wizard || !scanned ? (
             <motion.section key="scan" className="stage" {...stageMotion}>
               <h1 className="stage__title">正在检测已有的设置</h1>
-              <p className="stage__intro">已经配置好的会直接沿用。</p>
-              {wizard?.opId && <OpPanel opId={wizard.opId} className="stage__op" />}
+              {wizard?.opId && <Job id={wizard.opId} />}
             </motion.section>
           ) : allDone && !viewing ? (
-            <Finished key="done" session={session} wizard={wizard} />
+            <Finished key="done" session={session} wizard={wizard} check={() => check('password')} />
           ) : (
             <motion.section key={shown.id} className="stage" {...stageMotion}>
-              <h1 className="stage__title">{shown.title}</h1>
-              <p className="stage__intro">{shown.intro}</p>
+              <h1 className={shown.steps.length === 1 ? 'sr-only' : 'stage__title'}>{shown.title}</h1>
 
               <ol className="steps">
                 {shown.steps.map((id) => {
@@ -160,21 +171,27 @@ export function Setup({ session, onChanged }: { session: SessionInfo; onChanged:
                   const isRunning = running === id
                   return (
                     <li key={id} className={`step step--${isRunning ? 'checking' : s.status} ${open ? 'is-open' : ''}`}>
-                      <div className="step__head">
-                        <StepIcon status={isRunning ? 'checking' : s.status} />
-                        <span className="step__title">{STEP_TITLES[id]}</span>
-                        <span className="step__result">{resultText(s, isRunning)}</span>
-                        {s.checkedAt && s.status !== 'checking' && !isRunning && <span className="step__time">{formatClock(s.checkedAt)}</span>}
-                      </div>
+                      {!(id === 'password' && s.status === 'todo' && open) && (
+                        <div className="step__head">
+                          <StepIcon status={isRunning ? 'checking' : s.status} />
+                          <span className="step__title">{STEP_TITLES[id]}</span>
+                          <span className="step__result">{resultText(s, isRunning)}</span>
+                          {s.checkedAt && s.status !== 'checking' && !isRunning && (
+                            <span className="step__time">{formatClock(s.checkedAt)}</span>
+                          )}
+                        </div>
+                      )}
                       <AnimatePresence initial={false}>
-                        {(open && (s.status === 'todo' || s.status === 'error')) && (
-                          <motion.div className="step__body" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 320, damping: 34 }}>
-                            <div className="step__inner">
-                              {s.status === 'error' && s.detail && (
-                                <div className="step__error">
-                                  <Multiline text={s.detail} />
-                                </div>
-                              )}
+                        {open && (s.status === 'todo' || s.status === 'error') && (
+                          <motion.div
+                            className="step__body"
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: 'auto', opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            transition={{ type: 'spring', stiffness: 320, damping: 34 }}
+                          >
+                            <div className={'step__inner' + (id === 'password' ? ' step-password' : '')}>
+                              {s.status === 'error' && s.detail && <div className="step__error">{s.detail}</div>}
                               {s.status === 'todo' && (
                                 <StepAction
                                   step={s}
@@ -199,7 +216,7 @@ export function Setup({ session, onChanged }: { session: SessionInfo; onChanged:
               </ol>
 
               <div className="stage__foot">
-                <Button variant="ghost" size="sm" icon={<IconRefresh size={14} />} disabled={busy && !!running} onClick={() => check(shown.steps[0])}>
+                <Button kind="ghost" small icon={RefreshCw} disabled={busy} onClick={() => check(shown.steps[0])}>
                   重新检测
                 </Button>
                 {viewing && (
@@ -209,7 +226,10 @@ export function Setup({ session, onChanged }: { session: SessionInfo; onChanged:
                 )}
               </div>
 
-              <WizardOp wizard={wizard} hint={running === 'windows-ssh' ? '请在 Windows 弹出的管理员确认框里点「是」' : undefined} />
+              <WizardOp
+                wizard={wizard}
+                hint={running === 'windows-ssh' ? '请在 Windows 弹出的管理员确认框里点「是」' : undefined}
+              />
             </motion.section>
           )}
         </AnimatePresence>
@@ -228,14 +248,21 @@ const stageMotion = {
 // WizardOp：检测或执行进行中、或者失败时，显示完整过程；成功后上面的清单已经说明了结果，
 // 这里只留一行，需要时点开活动面板看过程。
 function WizardOp({ wizard, hint }: { wizard: WizardState; hint?: string }) {
+  const { openActivity } = useUI()
   const { ops } = useLive()
   const op = ops?.find((o) => o.id === wizard.opId)
   if (!wizard.opId) return null
-  if (wizard.busy || !op || op.status === 'failed') return <OpPanel className="stage__op" opId={wizard.opId} hint={hint} />
+  if (wizard.busy || !op || op.status === 'failed')
+    return (
+      <div className="stage__op">
+        {hint && <p>{hint}</p>}
+        <Job id={wizard.opId} />
+      </div>
+    )
   const took = op.finishedAt ? formatDuration(new Date(op.finishedAt).getTime() - new Date(op.startedAt).getTime()) : ''
   return (
     <button type="button" className="stage__last" onClick={() => openActivity(op.id)}>
-      <IconCheck size={13} strokeWidth={3} />
+      <Check size={13} strokeWidth={3} />
       {op.title} · 完成{took && `，用时 ${took}`}
       <span className="stage__last-link">查看过程</span>
     </button>
@@ -260,13 +287,13 @@ function StepIcon({ status }: { status: WizardStep['status'] }) {
   return (
     <span className={`step__icon step__icon--${status}`}>
       {status === 'checking' ? (
-        <IconSpinner className="spin" size={14} />
+        <LoaderCircle className="spin" size={14} />
       ) : status === 'done' ? (
-        <IconCheck size={13} strokeWidth={3} />
+        <Check size={13} strokeWidth={3} />
       ) : status === 'todo' ? (
-        <IconWarning size={13} strokeWidth={2.5} />
+        <TriangleAlert size={13} strokeWidth={2.5} />
       ) : status === 'error' ? (
-        <IconCircleAlert size={13} strokeWidth={2.5} />
+        <CircleAlert size={13} strokeWidth={2.5} />
       ) : null}
     </span>
   )
@@ -290,10 +317,13 @@ function BuildTrack({
 }) {
   const lit = (i: number) => (i === 0 ? true : statuses[STAGES[i - 1].id] === 'done')
   return (
-    <section className={`build ${scanning ? 'build--scanning' : ''} ${done ? 'build--done' : ''}`} aria-label="设置进度">
+    <section
+      className={`build ${scanning ? 'build--scanning' : ''} ${done ? 'build--done' : ''}`}
+      aria-label="设置进度"
+    >
       <div className="build__machine">
         <span className="build__icon is-on">
-          <IconWindows size={26} strokeWidth={1.6} />
+          <Platform side="windows" size={26} />
         </span>
         <span className="build__label">{hostname || 'Windows'}</span>
       </div>
@@ -310,8 +340,19 @@ function BuildTrack({
                 onClick={() => onPick(st.id)}
                 aria-label={`${st.title}：${status === 'done' ? '已完成' : status === 'current' ? '进行中' : status === 'error' ? '出错' : '未开始'}`}
               >
-                <motion.span className="build__dot" initial={false} animate={{ scale: status === 'done' ? 1 : status === 'current' ? 1.08 : 0.9 }} transition={{ type: 'spring', stiffness: 400, damping: 14 }}>
-                  {status === 'done' ? <IconCheck size={14} strokeWidth={3} /> : status === 'error' ? <IconX size={14} strokeWidth={3} /> : i + 1}
+                <motion.span
+                  className="build__dot"
+                  initial={false}
+                  animate={{ scale: status === 'done' ? 1 : status === 'current' ? 1.08 : 0.9 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 14 }}
+                >
+                  {status === 'done' ? (
+                    <Check size={14} strokeWidth={3} />
+                  ) : status === 'error' ? (
+                    <X size={14} strokeWidth={3} />
+                  ) : (
+                    i + 1
+                  )}
                 </motion.span>
                 <span className="build__title">{st.title}</span>
               </button>
@@ -322,7 +363,7 @@ function BuildTrack({
       </div>
       <div className="build__machine build__machine--mac">
         <span className={`build__icon ${done ? 'is-on' : ''}`}>
-          <IconMac size={26} strokeWidth={1.6} />
+          <Platform side="mac" size={28} />
         </span>
         <span className="build__label">Mac</span>
       </div>
@@ -333,16 +374,24 @@ function BuildTrack({
 function Segment({ lit, active, delay, last }: { lit: boolean; active: boolean; delay: number; last?: boolean }) {
   return (
     <span className={`build__seg ${active ? 'is-active' : ''} ${last ? 'build__seg--last' : ''}`}>
-      <motion.span className="build__seg-fill" initial={false} animate={{ scaleX: lit ? 1 : 0 }} transition={{ delay: lit ? delay : 0, duration: 0.6, ease: [0.2, 0.7, 0.2, 1] }} />
+      <motion.span
+        className="build__seg-fill"
+        initial={false}
+        animate={{ scaleX: lit ? 1 : 0 }}
+        transition={{ delay: lit ? delay : 0, duration: 0.6, ease: [0.2, 0.7, 0.2, 1] }}
+      />
     </span>
   )
 }
 
 // Finished：全部完成。列出以后最常用的几样东西。
-function Finished({ session, wizard }: { session: SessionInfo; wizard: WizardState }) {
+function Finished({ session, wizard, check }: { session: SessionInfo; wizard: WizardState; check: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null)
   useEffect(() => {
-    void api.settings().then(setSettings).catch(() => undefined)
+    void api
+      .settings()
+      .then(setSettings)
+      .catch(() => undefined)
   }, [])
   const sync = wizard.steps.find((s) => s.id === 'sync')
   return (
@@ -351,33 +400,51 @@ function Finished({ session, wizard }: { session: SessionInfo; wizard: WizardSta
       <div className="handy">
         <div className="handy__item">
           <span className="handy__label">
-            <IconWindows size={14} /> 登录 Mac
+            <Platform side="windows" size={14} /> 登录 Mac
           </span>
-          {settings ? <Copyable text={`ssh ${settings.mac.ssh_alias ?? ''}`} size="lg" prefix="$" /> : <span className="skeleton__bar" />}
+          {settings ? (
+            <Copy value={`ssh ${settings.mac.ssh_alias ?? ''}`}>
+              <code>{`ssh ${settings.mac.ssh_alias ?? ''}`}</code>
+            </Copy>
+          ) : (
+            <span className="skeleton__bar" />
+          )}
         </div>
         <div className="handy__item">
           <span className="handy__label">
-            <IconMac size={14} /> 登录 Windows
+            <Platform side="mac" size={14} /> 登录 Windows
           </span>
-          {settings ? <Copyable text={`ssh ${settings.windows.mac_side_alias ?? ''}`} size="lg" prefix="$" /> : <span className="skeleton__bar" />}
+          {settings ? (
+            <Copy value={`ssh ${settings.windows.mac_side_alias ?? ''}`}>
+              <code>{`ssh ${settings.windows.mac_side_alias ?? ''}`}</code>
+            </Copy>
+          ) : (
+            <span className="skeleton__bar" />
+          )}
         </div>
         <div className="handy__item">
           <span className="handy__label">
-            <IconMac size={14} /> 在 Mac 浏览器里打开控制面板
+            <Platform side="mac" size={14} /> 在 Mac 浏览器里打开控制面板
           </span>
-          {session.remoteAccess?.url ? <Copyable text={session.remoteAccess.url} size="lg" /> : <span className="muted">等待 Tailscale 连接</span>}
+          {session.remoteAccess?.url ? (
+            <Copy value={session.remoteAccess.url}>
+              <code>{session.remoteAccess.url}</code>
+            </Copy>
+          ) : (
+            <span className="muted">等待 Tailscale 连接</span>
+          )}
         </div>
       </div>
       <p className="stage__intro">{sync?.text}。出门只带 Mac 时，家里的 Windows 要保持开机、不睡眠。</p>
       <div className="stage__foot">
-        <LinkButton href={href({ page: 'sync' })} variant="primary" size="lg">
+        <Button kind="primary" onClick={() => goTo({ page: 'sync' })}>
           开始使用
-        </LinkButton>
-        <Button variant="ghost" size="sm" icon={<IconRefresh size={14} />} disabled={wizard.busy} onClick={() => api.wizardCheck('password')}>
+        </Button>
+        <Button kind="ghost" small icon={RefreshCw} disabled={wizard.busy} onClick={check}>
           重新检测
         </Button>
       </div>
-      {wizard.busy && wizard.opId && <OpPanel className="stage__op" opId={wizard.opId} />}
+      {wizard.busy && wizard.opId && <Job id={wizard.opId} />}
     </motion.section>
   )
 }

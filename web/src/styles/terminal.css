@@ -1,0 +1,265 @@
+@import '@radix-ui/colors/slate-dark.css';
+@import '@radix-ui/colors/sky-dark.css';
+@import '@radix-ui/colors/mint-dark.css';
+
+/* 命令和输出共用一块深色终端，两种应用主题都保留相同的前景色。 */
+.jr-terminal {
+  color-scheme: dark;
+  --screen: color-mix(in oklab, var(--slate-1) 72%, black);
+  --surface: var(--slate-3);
+  --edge: var(--slate-6);
+  --prompt: var(--mint-10);
+  --cli-text: color-mix(in srgb, var(--slate-12) 74%, var(--slate-11));
+  --cli-time: color-mix(in srgb, var(--slate-11) 68%, var(--slate-9));
+  --stamp: calc(8ch + 28px);
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  min-width: 0;
+  color: var(--cli-text);
+  background: var(--screen);
+  overflow: hidden;
+  flex: 1;
+  min-height: 178px;
+  border-radius: 14px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 5px 16px -10px rgb(0 0 0/0.6);
+  container-type: inline-size;
+}
+[data-theme='light'] .jr-terminal {
+  box-shadow: 0 6px 18px -9px rgb(9 11 12/0.38);
+  border-color: var(--slate-2);
+}
+.jr-terminal :focus-visible {
+  outline-color: var(--prompt);
+}
+.jr-terminal-top,
+.jr-clip,
+.jr-step-remove {
+  display: flex;
+  align-items: center;
+}
+.jr-terminal-top {
+  height: 44px;
+  flex: none;
+  gap: 10px;
+  padding: 0 11px 0 15px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--edge);
+  box-shadow: inset 0 1px rgb(255 255 255/0.035);
+}
+.cli-sign {
+  color: var(--prompt);
+  stroke-width: 2.3 !important;
+}
+.jr-terminal-top strong {
+  color: var(--slate-12);
+  font-size: 13px;
+  font-weight: 585;
+  white-space: nowrap;
+}
+.jr-terminal-top .icon-btn {
+  width: 27px;
+  height: 27px;
+  color: var(--slate-11);
+  border-radius: 6px;
+}
+.jr-terminal-top .icon-btn:hover:enabled,
+.jr-step-remove:hover,
+.jr-clip:hover:enabled {
+  background: var(--slate-6);
+  color: var(--slate-12);
+}
+.jr-clip,
+.jr-step-remove,
+.jr-lines-total {
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 495;
+  color: var(--slate-11);
+  white-space: nowrap;
+}
+.jr-lines-total {
+  font-variant-numeric: tabular-nums;
+  padding-left: 1px;
+}
+.jr-clip {
+  flex: none;
+  margin-left: auto;
+  gap: 6px;
+  border-radius: 6px;
+  height: 27px;
+  padding: 0 7px;
+}
+.jr-clip .lucide-clipboard-check {
+  color: var(--prompt);
+}
+.jr-step-remove {
+  background: var(--slate-5);
+  gap: 9px;
+  min-width: 0;
+  min-height: 25px;
+  padding: 4px 7px 4px 9px;
+  border-radius: 6px;
+  color: var(--slate-12);
+}
+.jr-step-remove svg {
+  color: var(--slate-11);
+}
+.jr-output-wrap {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  background: var(--screen);
+}
+.jr-output {
+  position: absolute;
+  inset: 0;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--slate-7) var(--screen);
+  padding-block: 12px;
+  outline-offset: -3px;
+  font: 450 12.5px/1.8 var(--mono);
+  letter-spacing: -0.018em;
+  font-variant-ligatures: none;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--slate-2) 42%, var(--screen)) var(--stamp),
+    var(--slate-4) var(--stamp) calc(var(--stamp) + 1px),
+    transparent calc(var(--stamp) + 1px)
+  );
+  box-shadow: inset 0 3px 8px -6px black;
+}
+.jr-output:focus-visible {
+  outline-offset: -3px !important;
+  border-radius: 0 0 14px 14px !important;
+}
+.jr-output-list {
+  animation: appear 0.22s var(--in);
+}
+.jr-output-line {
+  display: grid;
+  grid-template-columns: var(--stamp) minmax(0, 1fr);
+  padding: 2px 0;
+  animation: appear 0.23s var(--in);
+}
+.jr-output-line + .jr-output-line[data-kind='cmd'] {
+  margin-top: 6px;
+}
+.jr-output-line time {
+  display: block;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 12px;
+  color: var(--cli-time);
+  line-height: 1.88;
+  user-select: none;
+}
+.jr-output-line code {
+  display: grid;
+  grid-template-columns: 2.4ch minmax(0, 1fr);
+  gap: 0;
+  color: var(--cli-text);
+  min-width: 0;
+  padding: 0 10px 0 13px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.jr-output-line .cli-leader {
+  font-weight: 700;
+  user-select: none;
+  color: var(--prompt);
+}
+.jr-output-line[data-kind='cmd'] code {
+  color: var(--sky-11);
+}
+.jr-output-line code b {
+  color: var(--slate-12);
+  font-weight: 650;
+}
+.jr-output-line[data-kind='warn'] code {
+  color: var(--orange-11);
+}
+.jr-output-line:is([data-kind='err'], [data-kind='error']) {
+  margin-block: 4px;
+  padding-block: 5px;
+  background: color-mix(in srgb, var(--red-9) 11%, transparent);
+  box-shadow: inset 2px 0 var(--red-10);
+}
+.jr-output-line:is([data-kind='err'], [data-kind='error']) :is(code, .cli-leader) {
+  color: var(--red-11);
+}
+.jr-output-line:is([data-kind='err'], [data-kind='error']) time {
+  color: color-mix(in srgb, var(--red-11) 56%, var(--slate-11));
+}
+.jr-dim,
+.cli-live {
+  margin-left: calc(var(--stamp) + 14px);
+  color: var(--slate-11);
+  font-size: 12px;
+}
+.terminal-live,
+.jr-caret {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  vertical-align: middle;
+  background: var(--prompt);
+  animation: cli-blink 1.13s steps(2, jump-none) infinite;
+}
+.terminal-live {
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  animation-timing-function: ease-in-out;
+  animation-duration: 1.6s;
+}
+@keyframes cli-blink {
+  50% {
+    opacity: 0.28;
+  }
+}
+.jr-terminal .jr-jump {
+  background: var(--slate-5);
+  color: var(--slate-12);
+  border: 1px solid var(--slate-7);
+}
+@container (max-width:405px) {
+  .jr-terminal-top {
+    padding-inline: 11px 7px;
+    gap: 7px;
+    height: 40px;
+  }
+  .jr-clip {
+    padding: 0 5px;
+    width: 27px;
+    justify-content: center;
+  }
+  .jr-clip span {
+    display: none;
+  }
+  .jr-output {
+    font-size: 12px;
+    --stamp: calc(8ch + 15px);
+    padding-block: 9px;
+  }
+  .jr-output-line code {
+    padding-inline: 9px 5px;
+    grid-template-columns: 1.65ch minmax(0, 1fr);
+  }
+  .jr-step-remove {
+    padding-inline: 6px;
+  }
+}
+@media (max-height: 745px) {
+  .jr-output {
+    padding-block: 9px;
+  }
+  .jr-output-line {
+    padding-block: 1px;
+  }
+  .jr-output-line + .jr-output-line[data-kind='cmd'] {
+    margin-top: 3px;
+  }
+}

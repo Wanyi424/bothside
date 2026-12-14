@@ -21,6 +21,19 @@ func session(status string) mutagen.Session {
 	}
 }
 
+func TestStagingProgress(t *testing.T) {
+	s := session("staging-alpha")
+	s.Alpha.StagingProgress = &mutagen.StagingProgress{
+		ReceivedFiles: 2, ExpectedFiles: 17,
+		Path: "文档/封面.png", ReceivedSize: 125, ExpectedSize: 500,
+	}
+	v := Views([]mutagen.Session{s}, testCfg)[0]
+	want := Staging{ReceivedFiles: 2, ExpectedFiles: 17, Path: "文档/封面.png", ReceivedSize: 125, ExpectedSize: 500}
+	if v.Alpha.Staging == nil || *v.Alpha.Staging != want || v.Beta.Staging != nil {
+		t.Fatalf("staging: Windows=%+v, Mac=%+v", v.Alpha.Staging, v.Beta.Staging)
+	}
+}
+
 func TestStateTranslation(t *testing.T) {
 	tests := []struct {
 		status, lastError string

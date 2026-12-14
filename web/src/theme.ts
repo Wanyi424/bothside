@@ -22,6 +22,7 @@ let resolved: 'light' | 'dark' = 'light'
 
 function apply() {
   resolved = pref === 'dark' || (pref === 'system' && media.matches) ? 'dark' : 'light'
+  document.documentElement.classList.toggle('dark', resolved === 'dark')
   document.documentElement.dataset.theme = resolved
   listeners.forEach((l) => l())
 }
@@ -38,9 +39,6 @@ export function setTheme(next: ThemePref) {
   } catch {
     // 浏览器不允许保存时只在本次有效。
   }
-  // 切换时整页颜色平滑过渡（平时不加过渡，避免影响其他动画）。
-  document.documentElement.classList.add('theme-fading')
-  window.setTimeout(() => document.documentElement.classList.remove('theme-fading'), 400)
   apply()
 }
 

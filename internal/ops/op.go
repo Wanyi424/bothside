@@ -33,6 +33,7 @@ const (
 type Step struct {
 	Title      string     `json:"title"`
 	Status     string     `json:"status"`
+	FirstSeq   int        `json:"firstSeq"` // 本步标题所在行，同一毫秒内也能区分不同步骤
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
@@ -50,6 +51,7 @@ type Summary struct {
 	ID         string     `json:"id"`
 	Kind       string     `json:"kind"`
 	Title      string     `json:"title"`
+	ShareName  string     `json:"shareName,omitempty"`
 	Status     Status     `json:"status"`
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
@@ -82,6 +84,7 @@ type Op struct {
 	done   chan struct{}
 
 	mu         sync.Mutex
+	shareName  string
 	status     Status
 	startedAt  time.Time
 	finishedAt time.Time
@@ -103,12 +106,20 @@ func (o *Op) Done() <-chan struct{} { return o.done }
 // Cancel 取消操作。正在执行的命令会被结束。
 func (o *Op) Cancel() { o.cancel() }
 
+// SetShareName 关联共享目录。接管和修改规则都会更换会话编号，名称保持不变。
+// 在第一步开始前设置，随步骤一起发布。
+func (o *Op) SetShareName(name string) {
+	o.mu.Lock()
+	o.shareName = name
+	o.mu.Unlock()
+}
+
 // Step 开始新的一步；正在进行的上一步算作完成。
 func (o *Op) Step(title string) {
 	o.mu.Lock()
 	now := time.Now()
 	o.finishRunningStep(StepDone, now)
-	o.steps = append(o.steps, Step{Title: title, Status: StepRunning, StartedAt: now})
+	o.steps = append(o.steps, Step{Title: title, Status: StepRunning, FirstSeq: o.lastSeq + 1, StartedAt: now})
 	o.appendLine(KindInfo, "▶ "+title, now)
 	o.notifyLocked()
 	o.mu.Unlock()
@@ -169,7 +180,7 @@ func (o *Op) Snapshot(after int) (Snapshot, <-chan struct{}) {
 	defer o.mu.Unlock()
 	s := Snapshot{
 		Summary: o.summaryLocked(),
-		Steps:   append([]Step(nil), o.steps...),
+		Steps:   append([]Step{}, o.steps...),
 		LastSeq: o.lastSeq,
 		Dropped: o.dropped,
 		Result:  o.result,
@@ -189,7 +200,7 @@ func (o *Op) Snapshot(after int) (Snapshot, <-chan struct{}) {
 }
 
 func (o *Op) summaryLocked() Summary {
-	s := Summary{ID: o.id, Kind: o.kind, Title: o.title, Status: o.status, StartedAt: o.startedAt, Error: o.err}
+	s := Summary{ID: o.id, Kind: o.kind, Title: o.title, ShareName: o.shareName, Status: o.status, StartedAt: o.startedAt, Error: o.err}
 	if !o.finishedAt.IsZero() {
 		t := o.finishedAt
 		s.FinishedAt = &t
@@ -328,14 +339,43 @@ func (m *Manager) Get(id string) (*Op, bool) {
 
 // List 返回全部操作的概况，最新的在前。
 func (m *Manager) List() []Summary {
+	return m.Search("")
+}
+
+// Search 在已保留的操作中查找标题、步骤和输出，只向页面返回匹配的摘要。
+func (m *Manager) Search(query string) []Summary {
+	query = strings.ToLower(strings.TrimSpace(query))
 	m.mu.Lock()
 	ops := append([]*Op(nil), m.ops...)
 	m.mu.Unlock()
 	list := make([]Summary, 0, len(ops))
 	for i := len(ops) - 1; i >= 0; i-- {
-		list = append(list, ops[i].Summary())
+		op := ops[i]
+		op.mu.Lock()
+		if query == "" || op.matchesLocked(query) {
+			list = append(list, op.summaryLocked())
+		}
+		op.mu.Unlock()
 	}
 	return list
+}
+
+func (o *Op) matchesLocked(query string) bool {
+	has := func(s string) bool { return strings.Contains(strings.ToLower(s), query) }
+	if has(o.title) || has(o.shareName) || has(o.err) {
+		return true
+	}
+	for _, step := range o.steps {
+		if has(step.Title) {
+			return true
+		}
+	}
+	for _, line := range o.lines {
+		if has(line.Text) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) changed() {

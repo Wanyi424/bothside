@@ -1,0 +1,324 @@
+/* 浮层的背景、边界、投影各有单独的颜色。 */
+:root[data-theme] {
+  --popup: white;
+  --surface-raised: white;
+  --surface-sheet: var(--sand-2);
+  --rim: #878984;
+  --control-line: #797a76;
+  --field: var(--paper);
+  --disabled-fg: var(--sand-11);
+  --over: var(--sand-3);
+  --sheet-shadow: 0 22px 75px -16px rgb(18 19 22/0.22), 0 3px 12px rgb(18 19 22/0.08);
+  --menu-shadow: 0 16px 45px -8px rgb(20 24 28/0.21), 0 2px 9px rgb(20 24 28/0.09);
+  --scrim: rgb(16 19 21/0.29);
+}
+:root[data-theme='dark'] {
+  --surface-sheet: var(--graphite-3);
+  --surface-raised: var(--graphite-4);
+  --popup: var(--graphite-5);
+  --over: var(--graphite-6);
+  --rim: var(--graphite-8);
+  --control-line: var(--graphite-8);
+  --disabled-fg: var(--graphite-10);
+  --field: var(--graphite-2);
+  --sheet-shadow: 0 22px 74px rgb(3 5 8/0.41), 0 5px 16px rgb(3 5 8/0.26), 0 0 0 1px rgb(8 9 12/0.24);
+  --menu-shadow: 0 13px 40px rgb(5 7 10/0.42), 0 3px 9px rgb(5 7 10/0.27), 0 0 0 1px rgb(9 11 14/0.38);
+  --scrim: rgb(8 10 13/0.56);
+  --faint: color-mix(in srgb, var(--graphite-6) 52%, var(--graphite-5));
+}
+:root[data-theme='dark'] .volume {
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+:root[data-theme='dark'] :is(.file-line, .under-tabs, .conflict) {
+  border-color: var(--line);
+}
+:root[data-theme='dark'] .file-direction .lucide,
+:root[data-theme='dark'] .tally span {
+  opacity: 0.9;
+}
+:root[data-theme='dark'] .devices:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--graphite-4);
+  box-shadow: inset 0 0 0 1px var(--graphite-7);
+}
+:root[data-theme='dark'] .inspector-commands .menu-trigger,
+:root[data-theme='dark'] .conduit {
+  background: var(--graphite-4);
+  border-color: var(--graphite-7);
+}
+:root[data-theme='dark'] .inspector-commands .menu-trigger:hover,
+:root[data-theme='dark'] .menu-trigger[aria-expanded='true'] {
+  background: var(--graphite-6);
+  color: var(--ink);
+  border-color: var(--rim);
+}
+:root[data-theme='dark'] .conduit:hover {
+  background: var(--accent);
+  color: var(--print-black);
+}
+/* 未传输的点用较小圆点，已传输的点保持目录颜色。 */
+:root[data-theme='dark'] .matrix span[data-on='false']:before {
+  transform: scale(0.64);
+  background: var(--off);
+}
+:root[data-theme='dark'] .matrix span[data-on='true']:before {
+  transform: scale(1);
+}
+:root[data-theme='dark'] .matrix span[data-near='true']:before {
+  transform: scale(1.35);
+}
+:root[data-theme='dark'] .matrix span[data-over='true']:before {
+  background: var(--ink);
+  transform: scale(1.8);
+}
+:root[data-theme='light'] .matrix span[data-on='false']:before {
+  transform: scale(0.59);
+  background: var(--sand-9);
+}
+:root[data-theme='light'] .matrix span[data-on='true']:before {
+  background: var(--tint);
+}
+:root[data-theme='light'] .matrix span[data-over='true']:before {
+  background: var(--ink);
+  transform: scale(1.8);
+}
+:root[data-theme='light'] .file-direction .lucide,
+:root[data-theme='light'] .tally span {
+  opacity: 1;
+}
+:root[data-theme='light'] .sleeve:focus-visible {
+  outline-color: var(--ink);
+}
+:root[data-theme='light'] .jr-item[aria-current='true'] {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+:root[data-theme='light'] .jr-selected {
+  inset: 1px;
+}
+:root[data-theme='light'] .jr-filters button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--control-line);
+  border-radius: 24px;
+}
+:root[data-theme='light'] .jr-filters button > i {
+  inset: 1px;
+}
+:root[data-theme='light'] .menu button:disabled {
+  color: var(--muted);
+}
+:root[data-theme='light'] .menu button:focus-visible {
+  outline-color: var(--ink);
+}
+:root[data-theme='light'] .pick-tools .icon-btn:enabled {
+  color: var(--muted);
+}
+/* 所有浮层共用一套外边界。表单控件的描边不再与分隔线共用。 */
+dialog.dialog[open] {
+  background: var(--surface-raised);
+  border: 1px solid var(--rim);
+  box-shadow: var(--sheet-shadow);
+}
+dialog.dialog::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(4px) saturate(0.83);
+}
+dialog.dialog.journal::backdrop {
+  background: color-mix(in srgb, var(--scrim) 80%, transparent);
+  backdrop-filter: blur(3px) saturate(0.82);
+}
+dialog.dialog[open].drawer {
+  background: var(--surface-sheet);
+  border-color: var(--rim);
+}
+:root[data-theme='dark'] :is(.dialog, .menu, .toast) {
+  --panel: var(--surface-raised);
+  --hover: var(--graphite-5);
+  --subtle: var(--graphite-6);
+  --line: color-mix(in srgb, var(--graphite-7) 66%, var(--graphite-6));
+  --border: var(--line);
+  --rule: var(--line);
+  --tint: color-mix(in oklab, var(--accent) 76%, white);
+  --muted: var(--graphite-10);
+  --text: var(--graphite-11);
+  --error-ink: color-mix(in srgb, var(--red-11) 68%, white);
+  --safe-ink: var(--green-11);
+  --accent-wash: color-mix(in oklab, var(--accent) 11%, var(--surface-raised));
+}
+:root[data-theme='dark'] dialog .btn-neutral {
+  border-color: var(--graphite-7);
+  background: var(--graphite-5);
+}
+:root[data-theme='dark'] dialog .btn-neutral:hover:enabled {
+  background: var(--graphite-6);
+  border-color: var(--rim);
+}
+:root[data-theme='dark'] :is(.dialog, .menu) .icon-btn:focus-visible {
+  outline-color: var(--tint);
+}
+:root[data-theme='dark'] .btn-primary:disabled,
+:root[data-theme='dark'] .btn-primary:disabled:hover {
+  color: var(--disabled-fg);
+  background: var(--subtle);
+  opacity: 1;
+}
+.menu,
+.toast:popover-open {
+  border-color: var(--rim);
+  background: var(--popup);
+  box-shadow: var(--menu-shadow);
+}
+.menu {
+  padding: 6px;
+  min-width: 205px;
+  border-radius: 15px;
+}
+.menu button {
+  padding: 7px 12px;
+  gap: 12px;
+  border-radius: 9px;
+  min-height: 38px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.menu button svg:not(.accent) {
+  color: var(--muted);
+}
+.menu button:focus-visible,
+.menu button:hover:enabled {
+  background: var(--over);
+}
+.menu button:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+}
+.menu button[aria-checked='true'] {
+  font-weight: 610;
+}
+.menu button.danger-text,
+.menu button.danger-text svg:not(.accent) {
+  color: var(--error-ink);
+}
+.menu button.danger-text:hover:enabled {
+  background: var(--red-3);
+}
+.menu button:disabled {
+  opacity: 1;
+  color: var(--disabled-fg);
+  cursor: not-allowed;
+}
+.menu button:disabled svg {
+  opacity: 0.74;
+}
+.menu-divider {
+  margin: 6px 7px;
+  background: var(--line);
+}
+:root[data-theme='dark'] .menu-divider {
+  background: var(--graphite-7);
+}
+:root[data-theme='dark'] .menu button:enabled:hover svg:not(.accent) {
+  color: currentColor;
+}
+:root[data-theme='dark'] .menu {
+  --tint: color-mix(in oklab, var(--accent) 62%, white);
+  --muted: var(--graphite-10);
+}
+:root[data-theme='dark'] .toast {
+  --muted: var(--graphite-10);
+}
+/* 保持控制区和弹窗背景的区分，尤其是弹窗内再打开对话框的场景。 */
+:root[data-theme='dark'] .composer {
+  --pick-face: var(--graphite-3);
+  --pair-ink: var(--tint);
+  --slot: var(--graphite-5);
+  --path-fill: color-mix(in oklab, var(--accent) 14%, var(--graphite-4));
+  --bright: color-mix(in oklab, var(--accent) 20%, var(--graphite-4));
+}
+:root[data-theme] :is(.pick-name-field, .pick-edit, .pick-filter, .jr-field, .shelf-search, .tag-field) {
+  border-color: var(--control-line);
+  background: var(--field);
+}
+:root[data-theme] :is(.pick-name-field, .pick-edit, .pick-filter, .jr-field, .shelf-search, .tag-field):focus-within {
+  border-color: var(--tint);
+  outline: 2px solid var(--focus-halo);
+  outline-offset: 0;
+}
+:root[data-theme] .pick-name-field[data-error='true'] {
+  border-color: var(--error);
+}
+:root[data-theme='dark'] .address[data-editing='true'],
+:root[data-theme='dark'] .address:hover {
+  background: var(--graphite-6);
+}
+:root[data-theme='dark'] .address[data-picked='true'] .pick-host {
+  color: var(--text);
+}
+:root[data-theme='dark'] .picker-pane .dir-enter {
+  color: var(--muted);
+}
+:root[data-theme='dark'] .pick-crumbs svg {
+  color: var(--graphite-9);
+}
+:root[data-theme='dark'] .address[data-clash='true'],
+:root[data-theme='dark'] .location-alert {
+  --warn-ink: var(--orange-11);
+}
+:root[data-theme='dark'] .journal .jr-sidebar {
+  background: var(--graphite-3);
+}
+:root[data-theme='dark'] .journal .jr-detail {
+  background: var(--graphite-2);
+}
+:root[data-theme='dark'] .journal .jr-selected {
+  background: var(--graphite-6);
+}
+:root[data-theme='dark'] .journal .jr-item[aria-current='true'] {
+  box-shadow: inset 0 0 0 1px var(--face);
+}
+:root[data-theme='dark'] .journal .jr-selected {
+  inset: 1px;
+  border-radius: 12px;
+}
+:root[data-theme='dark'] .journal .jr-item[data-status='failed'] .jr-key small {
+  color: var(--error-ink);
+}
+:root[data-theme='dark'] .journal .jr-transfer-dir,
+:root[data-theme='dark'] .journal .jr-receipt-top {
+  color: var(--print-black);
+}
+:root[data-theme='dark'] .journal .jr-queue .jr-entry:hover .file-glyph {
+  color: var(--print-black);
+}
+:root[data-theme='dark'] .journal .jr-filters button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--rim);
+  border-radius: 24px;
+}
+:root[data-theme='dark'] .journal .jr-filters button > i {
+  inset: 1px;
+}
+:root[data-theme='dark'] .journal .jr-content[data-status='failed'] .jr-step[data-status='failed'] .jr-step-name {
+  color: var(--error-ink);
+}
+:root[data-theme='dark'] .journal .jr-step:before {
+  background: var(--graphite-4);
+}
+:root[data-theme='dark'] .dialog .mark-options button {
+  border-color: var(--graphite-7);
+}
+:root[data-theme='dark'] .dialog .mark-options button[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+@media (max-width: 640px) {
+  .dialog.drawer[open],
+  .dialog.wide[open] {
+    border-width: 0;
+  }
+}
+@media (prefers-contrast: more) {
+  :root[data-theme='dark'],
+  :root[data-theme='dark'] :is(.menu, .dialog) {
+    --muted: var(--graphite-11);
+    --control-line: var(--graphite-10);
+    --rim: var(--graphite-10);
+    --line: var(--graphite-8);
+  }
+}

@@ -63,6 +63,7 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.startOp(w, "share", "添加共享「"+req.Name+"」", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
+		op.SetShareName(req.Name)
 		if err := sv.Create(ctx, req); err != nil {
 			return nil, err
 		}
@@ -84,7 +85,9 @@ func (s *Server) handleUpdateIgnores(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	s.startOp(w, "share", "修改「"+s.sessionName(id)+"」的忽略规则", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
+	name := s.sessionName(id)
+	s.startOp(w, "share", "修改「"+name+"」的忽略规则", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
+		op.SetShareName(name)
 		return nil, sv.UpdateIgnores(ctx, id, req.IgnoreVCS, req.Ignores)
 	})
 }
@@ -136,6 +139,7 @@ func (s *Server) longAction(param, verb string, fn func(*shares.Service, context
 			name = s.sessionName(key)
 		}
 		s.startOp(w, "share", verb+"「"+name+"」", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
+			op.SetShareName(name)
 			return nil, fn(sv, ctx, key)
 		})
 	}

@@ -66,9 +66,11 @@ export function PageScrollbar() {
       setDragging(false)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
 
   // 点轨道空白处：朝那个方向翻一页。
@@ -76,7 +78,10 @@ export function PageScrollbar() {
     const rect = e.currentTarget.getBoundingClientRect()
     const y = e.clientY - rect.top
     const dir = y < m.top ? -1 : 1
-    window.scrollBy({ top: dir * window.innerHeight * 0.9, behavior: 'smooth' })
+    window.scrollBy({
+      top: dir * window.innerHeight * 0.9,
+      behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth',
+    })
   }
 
   if (!m.visible) return null
@@ -95,7 +100,12 @@ export function PageScrollbar() {
       }}
       onMouseDown={pageJump}
     >
-      <div className="page-scrollbar__thumb" style={{ height: m.height, transform: `translateY(${m.top}px)` }} onPointerDown={startDrag} onMouseDown={(e) => e.stopPropagation()} />
+      <div
+        className="page-scrollbar__thumb"
+        style={{ height: m.height, transform: `translateY(${m.top}px)` }}
+        onPointerDown={startDrag}
+        onMouseDown={(e) => e.stopPropagation()}
+      />
     </div>
   )
 }

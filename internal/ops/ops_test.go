@@ -51,6 +51,9 @@ func TestOpLifecycle(t *testing.T) {
 		t.Fatalf("步骤 %+v", snap.Steps)
 	}
 	// 两个步骤标题各占一行，再加两行输出。
+	if snap.Steps[0].FirstSeq != 1 || snap.Steps[1].FirstSeq != 4 {
+		t.Fatalf("步骤起始行 %+v", snap.Steps)
+	}
 	if snap.LastSeq != 4 || len(snap.Lines) != 4 {
 		t.Fatalf("行数 %d %d", snap.LastSeq, len(snap.Lines))
 	}
@@ -60,6 +63,25 @@ func TestOpLifecycle(t *testing.T) {
 	}
 	if changes.Load() == 0 {
 		t.Fatal("没有通知变化")
+	}
+}
+
+func TestSearchOperations(t *testing.T) {
+	m := NewManager(nil)
+	op := m.Start("test", "测试连接", time.Minute, func(ctx context.Context, op *Op) (any, error) {
+		op.SetShareName("Studio")
+		op.Step("登录 Mac")
+		op.Log(KindStdout, "Host connected")
+		return nil, nil
+	})
+	wait(t, op)
+	for _, q := range []string{"连接", "登录 mac", " HOST Conn ", "studio"} {
+		if got := m.Search(q); len(got) != 1 || got[0].ID != op.ID() || got[0].ShareName != "Studio" {
+			t.Fatalf("搜索 %q：%+v", q, got)
+		}
+	}
+	if got := m.Search("其他操作"); len(got) != 0 {
+		t.Fatalf("不匹配的操作 %+v", got)
 	}
 }
 

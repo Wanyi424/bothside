@@ -35,7 +35,7 @@ func (s *Server) publishOps() {
 }
 
 func (s *Server) handleListOps(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ops": s.opts.Ops.List()})
+	writeJSON(w, http.StatusOK, map[string]any{"ops": s.opts.Ops.Search(r.URL.Query().Get("q"))})
 }
 
 func (s *Server) findOp(w http.ResponseWriter, r *http.Request) *ops.Op {

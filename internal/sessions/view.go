@@ -66,10 +66,13 @@ type Side struct {
 	Staging     *Staging `json:"staging,omitempty"`
 }
 
-// Staging 是正在向这一端传输文件时的进度。
+// Staging 的文件数对应整批传输，路径和字节数只对应正在接收的文件。
 type Staging struct {
 	ReceivedFiles uint64 `json:"receivedFiles"`
 	ExpectedFiles uint64 `json:"expectedFiles"`
+	Path          string `json:"path,omitempty"`
+	ReceivedSize  uint64 `json:"receivedSize"`
+	ExpectedSize  uint64 `json:"expectedSize"`
 }
 
 // ConflictView 是一个冲突：同一位置在两端都被改动了。
@@ -208,7 +211,10 @@ func side(e mutagen.Endpoint) Side {
 		TotalSize:   e.TotalFileSize,
 	}
 	if p := e.StagingProgress; p != nil {
-		s.Staging = &Staging{ReceivedFiles: p.ReceivedFiles, ExpectedFiles: p.ExpectedFiles}
+		s.Staging = &Staging{
+			ReceivedFiles: p.ReceivedFiles, ExpectedFiles: p.ExpectedFiles,
+			Path: p.Path, ReceivedSize: p.ReceivedSize, ExpectedSize: p.ExpectedSize,
+		}
 	}
 	return s
 }

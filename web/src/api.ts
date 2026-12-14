@@ -17,6 +17,17 @@ export type SessionInfo = {
   hostname?: string
 }
 
+export type Side = 'windows' | 'mac'
+export type Shell = 'cmd' | 'powershell'
+
+export type Staging = {
+  receivedFiles: number
+  expectedFiles: number
+  path?: string
+  receivedSize: number
+  expectedSize: number
+}
+
 export type SessionSide = {
   label: string
   path: string
@@ -26,7 +37,7 @@ export type SessionSide = {
   files: number
   directories: number
   totalSize: number
-  staging?: { receivedFiles: number; expectedFiles: number }
+  staging?: Staging
 }
 
 export type SessionState =
@@ -155,6 +166,7 @@ export type LineKind = 'cmd' | 'in' | 'out' | 'err' | 'info' | 'warn' | 'error'
 
 export type OpStep = {
   title: string
+  firstSeq: number
   status: 'running' | 'skipped' | 'done' | 'failed' | 'canceled'
   startedAt: string
   finishedAt?: string
@@ -166,6 +178,7 @@ export type OpSummary = {
   id: string
   kind: string
   title: string
+  shareName?: string
   status: OpStatus
   startedAt: string
   finishedAt?: string
@@ -218,8 +231,8 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, credentials: 'same-origin' }
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin', signal }
   // 后台只接受 JSON 格式的修改请求（防止其他网站冒充控制面板），所以没有内容时也发一个空对象。
   if (method !== 'GET') {
     init.headers = { 'Content-Type': 'application/json' }
@@ -251,7 +264,7 @@ export const api = {
   setPassword: (password: string) => request<void>('PUT', '/api/settings/password', { password }),
 
   sessions: () => request<{ sessions: SessionView[]; summary: SyncSummary }>('GET', '/api/sessions'),
-  preflight: (req: CreateShareRequest) => request<ShareCheck>('POST', '/api/sessions/preflight', req),
+  preflight: (req: CreateShareRequest, signal?:AbortSignal) => request<ShareCheck>('POST', '/api/sessions/preflight', req, signal),
   createShare: (req: CreateShareRequest) => request<Started>('POST', '/api/sessions', req),
   pause: (id: string) => request<void>('POST', `/api/sessions/${enc(id)}/pause`),
   resume: (id: string) => request<void>('POST', `/api/sessions/${enc(id)}/resume`),
@@ -263,9 +276,9 @@ export const api = {
   recreate: (name: string) => request<Started>('POST', `/api/shares/${enc(name)}/recreate`),
   removeMissing: (name: string) => request<void>('DELETE', `/api/shares/${enc(name)}`),
 
-  listFolders: (side: 'windows' | 'mac', path: string) =>
-    request<Listing>('GET', `/api/fs/${side}?path=${enc(path)}`),
-  makeFolder: (side: 'windows' | 'mac', parent: string, name: string) =>
+  listFolders: (side: Side, path: string, signal?:AbortSignal) =>
+    request<Listing>('GET', `/api/fs/${side}?path=${enc(path)}`, undefined, signal),
+  makeFolder: (side: Side, parent: string, name: string) =>
     request<{ path: string }>('POST', `/api/fs/${side}/mkdir`, { parent, name }),
   openWindowsFolder: (path: string) => request<void>('POST', '/api/fs/windows/open', { path }),
 
@@ -277,10 +290,10 @@ export const api = {
   settings: () => request<Settings>('GET', '/api/settings'),
   setPort: (port: number) => request<void>('PUT', '/api/settings/port', { port }),
   setAutostart: (enabled: boolean) => request<void>('PUT', '/api/settings/autostart', { enabled }),
-  setDefaultShell: (shell: 'cmd' | 'powershell') => request<Started>('PUT', '/api/settings/default-shell', { shell }),
+  setDefaultShell: (shell: Shell) => request<Started>('PUT', '/api/settings/default-shell', { shell }),
   openLogs: () => request<void>('POST', '/api/settings/open-logs'),
 
-  ops: () => request<{ ops: OpSummary[] }>('GET', '/api/ops'),
+  ops: (query = '') => request<{ ops: OpSummary[] }>('GET', query ? '/api/ops?q=' + enc(query) : '/api/ops'),
   op: (id: string) => request<OpSnapshot>('GET', `/api/ops/${enc(id)}`),
 
   wizard: () => request<WizardState>('GET', '/api/wizard'),

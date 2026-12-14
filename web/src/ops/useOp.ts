@@ -17,6 +17,7 @@ export function useOp(id: string | null | undefined): { op: OpSnapshot | null; e
     const es = new EventSource(`/api/ops/${encodeURIComponent(id)}/events`)
     es.addEventListener('update', (e) => {
       const next = JSON.parse((e as MessageEvent).data) as OpSnapshot
+      next.steps ??= []
       setOp((prev) => {
         if (!prev || prev.id !== next.id) return next
         const fresh = next.lines.filter((l) => l.seq > prev.lastSeq)
@@ -36,7 +37,7 @@ export function useOp(id: string | null | undefined): { op: OpSnapshot | null; e
       try {
         const snapshot = await api.op(id)
         if (!needsPoll()) return
-        setOp(snapshot)
+        setOp({ ...snapshot, steps: snapshot.steps ?? [] })
         setError('')
         if (snapshot.status !== 'running') {
           closed = true
@@ -64,5 +65,5 @@ export function useOp(id: string | null | undefined): { op: OpSnapshot | null; e
     }
   }, [id])
 
-  return { op, error }
+  return { op: op?.id === id ? op : null, error }
 }

@@ -1,0 +1,218 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Listing, SessionView } from '../api'
+import type { Side } from '../api'
+import { api, errorText } from '../api'
+import { baseName } from '../format'
+
+export type Crumb = { name: string; path: string }
+export function trailFor(side: Side, path: string, home: string): Crumb[] {
+  const win = side === 'windows'
+  const sep = win ? '\\' : '/'
+  const aliased = !win && !!home && (path === home || path.startsWith(home + '/'))
+  let cursor = win ? '' : aliased ? home : '/'
+  const trail = [{ path: cursor, name: win ? '此电脑' : aliased ? '~' : '/' }]
+  for (const name of path.slice(cursor.length).split(sep).filter(Boolean)) {
+    if (cursor && !cursor.endsWith(sep)) cursor += sep
+    cursor += name
+    if (win && /^[A-Z]:$/i.test(cursor)) cursor += '\\'
+    trail.push({ name, path: cursor })
+  }
+  return trail
+}
+
+function cleanLocation(side: Side, raw: string, home: string) {
+  const typed = raw.trim().replace(/^"(.*)"$/, '$1')
+  if (!typed) throw Error('请填写路径')
+  if (side === 'windows') {
+    const path = typed.replaceAll('/', '\\').replace(/\\+$/, '')
+    if (!/^[a-z]:(?:\\|$)/i.test(path)) throw Error('请从盘符开始输入，例如 D:\\Work')
+    return path.length === 2 ? path + '\\' : path
+  }
+  const value = typed.replace(/^~(?=\/|$)/, home)
+  if (!value.startsWith('/')) throw Error('路径须以 / 或 ~/ 开头')
+  return value.replace(/\/+$/, '') || '/'
+}
+
+// 用绝对路径的目录边界区分 Work 与 Workspace，预检最终仍由数据源处理。
+export function association(path: string, side: Side, shares: SessionView[]) {
+  if (!path) return null
+  const key = (raw: string) => raw.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase() + '/'
+  const dir = key(path)
+  for (const v of shares) {
+    const target = [v.alpha, v.beta].find((s) => s.label === (side === 'windows' ? 'Windows' : 'Mac'))
+    if (!target?.path) continue
+    const known = key(target.path)
+    if (known === dir) return { label: '已共享', share: v.name, reason: '这个文件夹已共享为「' + v.name + '」' }
+    if (dir.startsWith(known)) return { label: '已共享', share: v.name, reason: '已包含在「' + v.name + '」中' }
+    if (known.startsWith(dir))
+      return { label: '含共享目录', share: v.name, reason: '包含共享「' + v.name + '」，请选择其他子目录' }
+  }
+  return null
+}
+type Edit = 'path' | 'mkdir' | 'filter' | ''
+type Visit = { listing: Listing; branch: Listing[]; selected: string; direction: number; from: string; focus: boolean }
+type Intent = 'open' | 'up' | 'start' | 'back' | 'forward'
+
+export function useExplorer(side: Side) {
+  const root = ''
+  const [visit, setVisit] = useState<Visit | null>(null)
+  const [busy, setBusy] = useState(true)
+  const [mode, setMode] = useState<Edit>('')
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState('')
+  const [hidden, setHidden] = useState(false)
+  const [folded, fold] = useState(false)
+  const home = useRef('')
+  const request = useRef<AbortController | null>(null)
+  const locations = useRef<string[]>([])
+  const position = useRef(-1)
+  const current = visit?.listing.path ?? ''
+  const picked = visit?.selected ?? ''
+  const label = side === 'windows' ? 'Windows' : 'Mac'
+  const trail = trailFor(side, current, home.current)
+  const list = visit?.listing
+  const branch = visit?.branch ?? []
+  const canParent = trail.length > 1 || !!list?.parent
+  const inEditor = mode === 'path' || mode === 'mkdir'
+
+  const cancel = () => {
+    setMode('')
+    setDraft('')
+    setError('')
+  }
+  const edit = (next: Edit, initial = '') => {
+    if (busy) return
+    setError('')
+    setMode(next)
+    setDraft(initial)
+  }
+  const track = (path: string, intent: Intent) => {
+    if (intent === 'back') {
+      position.current--
+      return
+    }
+    if (intent === 'forward') {
+      position.current++
+      return
+    }
+    if (locations.current[position.current] === path) return
+    locations.current = locations.current.slice(0, position.current + 1)
+    locations.current.push(path)
+    position.current = locations.current.length - 1
+  }
+
+  // 当前列表和选中路径一起切换。加载失败时保留之前成功打开的目录。
+  const visitPath = async (path: string, intent: Intent = 'open', focus = false, createName?: string) => {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
+    const { signal } = controller
+    setBusy(true)
+    setError('')
+    try {
+      const target = createName ? (await api.makeFolder(side, current, createName)).path : path
+      const listing = await api.listFolders(side, target, signal)
+      if (signal.aborted) return
+      if (side === 'mac' && intent === 'start') home.current = listing.path
+      const next = listing.path
+      const dir =
+        intent === 'up' || intent === 'back' || (next.length < current.length && current.startsWith(next)) ? -1 : 1
+      // 只展开已浏览过的分支。粘贴深层路径时直接显示目标，避免逐级发起远程请求。
+      const parent = branch.findIndex((dir) => dir.path === listing.parent)
+      const pathBefore = branch.slice(0, parent + 1)
+      if (createName && parent >= 0) {
+        const dir = pathBefore[parent]
+        const folders = [
+          ...dir.folders.filter((f) => f.path !== next),
+          { name: createName, path: next, hidden: createName.startsWith('.') },
+        ]
+        pathBefore[parent] = { ...dir, folders }
+      }
+      if (
+        pathBefore.some((dir, i) => dir.folders.some((f) => f.hidden && f.path === (pathBefore[i + 1] || listing).path))
+      )
+        setHidden(true)
+      const browseRoot = next === home.current || next === root
+      const selected = intent === 'start' || (browseRoot && intent !== 'open') ? '' : next
+      track(next, intent)
+      setVisit({ listing, branch: [...pathBefore, listing], selected, direction: dir, from: current, focus })
+      fold(false)
+      cancel()
+    } catch (e) {
+      if (!signal.aborted) setError(errorText(e))
+    } finally {
+      if (!signal.aborted) setBusy(false)
+    }
+  }
+  useEffect(() => {
+    void visitPath(root, 'start')
+    return () => request.current?.abort()
+  }, [side, root])
+  const up = (focus = false) => {
+    if (canParent) void visitPath(list?.parent ?? trail[trail.length - 2]?.path ?? '', 'up', focus)
+  }
+  const history = (delta: -1 | 1, focus = false) => {
+    const to = locations.current[position.current + delta]
+    if (to !== undefined) void visitPath(to, delta < 0 ? 'back' : 'forward', focus)
+  }
+  const confirm = () => {
+    if (busy) return
+    if (mode === 'path') {
+      try {
+        void visitPath(cleanLocation(side, draft, home.current), 'open', true)
+      } catch (e) {
+        setError(errorText(e))
+      }
+    } else if (mode === 'mkdir' && draft.trim()) void visitPath(current, 'open', true, draft.trim())
+  }
+  const useCurrent = () => {
+    if (!visit || !current) return
+    setVisit({ ...visit, selected: current })
+    cancel()
+  }
+  const childNames = (list?.folders ?? []).map((f) => f.name.toLowerCase())
+  const mkdir = (other: string) => {
+    const candidate = baseName(other)
+    fold(false)
+    edit('mkdir', childNames.includes(candidate.toLowerCase()) ? '' : candidate)
+  }
+  return {
+    label,
+    side,
+    busy,
+    visit,
+    trail,
+    branch,
+    current,
+    picked,
+    mode,
+    draft,
+    error,
+    hidden,
+    folded,
+    fold,
+    canParent,
+    inEditor,
+    canBack: position.current > 0,
+    canForward: position.current < locations.current.length - 1,
+    hasHidden: branch.some((dir) => dir.folders.some((f) => f.hidden)),
+    home: home.current,
+    visitPath,
+    up,
+    history,
+    cancel,
+    edit,
+    confirm,
+    mkdir,
+    useCurrent,
+    change: (value: string) => {
+      setDraft(value)
+      setError('')
+    },
+    showHidden: () => setHidden((v) => !v),
+    reset: () => visitPath(root, 'start'),
+    dismissError: () => setError(''),
+  }
+}
+
+export type Explorer = ReturnType<typeof useExplorer>

@@ -1,168 +1,189 @@
-import { motion } from 'motion/react'
-import type { ReactNode } from 'react'
-import { api, type HealthItem, type SessionInfo, type WindowsSSH } from '../api'
-import { overviewData, sessionsData, settingsData, useOverview, useSessions, useSettings } from '../data'
-import { formatAgo } from '../format'
-import { useNow } from '../hooks'
-import { useLive } from '../live'
-import { runOp } from '../ops/activity'
-import { href } from '../route'
-import { Button, LinkButton } from '../ui/Button'
-import { Chip, Copyable, Skeleton } from '../ui/display'
-import { tones } from './shareUi'
-import { IconCheck, IconMac, IconRadar, IconWindows, IconX } from '../ui/icons'
+import { useState } from 'react'
+import { CircleCheck, CircleX, LoaderCircle, Minus, RefreshCw, ArrowUpRight, TriangleAlert } from 'lucide-react'
+import { api, type HealthItem, type WindowsSSH } from '../api'
+import { useData, useUI, errorText } from '../panel'
+import { Button, Copy, Dialog, Disclosure, Platform } from '../ui/controls'
+import { goTo } from '../route'
+import { formatTime } from '../format'
+import { Bridge } from './Header'
+import { connection } from '../status'
 
-// 连接页：左右是两台电脑，中间两条带方向的轨道就是两个方向的免密登录，轨道上是登录命令。
-// 方向、是否正常都由轨道本身表达，不再重复写"Windows""Mac""正常"。
-export function Connection({ session }: { session: SessionInfo }) {
-  const overview = useOverview()
-  const { summary, error } = useSessions()
-  const settings = useSettings()
-  const now = useNow(true, 5000)
-  const s = settings.data
-  const o = overview.data
-  const { ops } = useLive()
-  const testing = !!o?.checking || !!ops?.some((op) => op.kind === 'check' && op.status === 'running')
+const setup = () => goTo({ page: 'setup' })
 
-  const test = () => {
-    // 不打开活动面板：轨道上的信号就是进度；结束后右上角提示，可以点开看过程。
-    return runOp(api.testConnection, {
-      title: '测试连接',
-      done: '连接测试完成',
-      quiet: true,
-      onFinish: () => {
-        void overviewData.reload()
-        void sessionsData.reload()
-        void settingsData.reload()
-      },
-    })
-  }
-
-  if (!s) {
+export function ServiceButton({ item }: { item: HealthItem }) {
+  const { run, notify, confirm } = useUI()
+  const { ops } = useData()
+  const [pending, setPending] = useState(false)
+  if (!item.action) return null
+  if (item.action === 'wizard')
     return (
-      <div className="connection">
-        <div className="link-map">
-          <Skeleton lines={4} />
-        </div>
-      </div>
+      <Button small onClick={setup}>
+        设置向导
+      </Button>
     )
+  const restart = item.action === 'restart-daemon'
+  const title = restart ? '重启同步服务' : '启动同步服务'
+  const start = async () => {
+    if (
+      restart &&
+      !(await confirm({
+        title: '重启同步服务？',
+        body: '所有共享会短暂中断，随后由内置版本继续同步。',
+        action: '重启',
+      }))
+    )
+      return
+    setPending(true)
+    try {
+      await run(restart ? api.restartDaemon : api.startDaemon, { kind: 'daemon', title })
+    } catch (e) {
+      notify(errorText(e), true)
+    } finally {
+      setPending(false)
+    }
   }
-
-  const macOnline = o?.devices.state === 'ok'
   return (
-    <div className="connection">
-      <section className="link-map" aria-label="两台电脑之间的连接">
-        <Machine side="windows" name={session.hostname || 'Windows'} ip={s.windows.tailscale_ip} online />
+    <Button
+      small
+      kind="primary"
+      busy={pending || ops.some((o) => o.status === 'running' && o.kind === 'daemon')}
+      onClick={start}
+    >
+      {title}
+    </Button>
+  )
+}
 
-        <div className="tracks">
-          <Track dir="right" item={o?.windowsToMac} command={s.mac.ssh_alias ? `ssh ${s.mac.ssh_alias}` : ''} hint="在 Windows 终端里运行，登录 Mac" testing={testing} />
-          <Track dir="left" item={o?.macToWindows} command={s.windows.mac_side_alias ? `ssh ${s.windows.mac_side_alias}` : ''} hint="在 Mac 终端里运行，登录这台 Windows" testing={testing} />
-          <div className="tracks__test">
-            <Button size="sm" variant="ghost" icon={<IconRadar size={14} />} busy={testing} onClick={test} tip={o && !testing ? `${formatAgo(o.checkedAt, now)}检测过` : undefined}>
-              {testing ? '正在测试…' : '测试连接'}
-            </Button>
+function Socket({ name, alias, item }: { name: string; alias?: string; item?: HealthItem }) {
+  const status = item?.state
+  const Icon = !status
+    ? LoaderCircle
+    : status === 'ok'
+      ? CircleCheck
+      : status === 'skipped'
+        ? Minus
+        : status === 'error'
+          ? CircleX
+          : TriangleAlert
+  return (
+    <>
+      <div className="socket" data-state={status || 'loading'}>
+        <div>
+          {name}
+          {alias && (
+            <Copy value={'ssh ' + alias} label="复制命令">
+              <code>ssh {alias}</code>
+            </Copy>
+          )}
+        </div>
+        <Icon size={17} className={status ? '' : 'spin'} />
+        <span>{item?.text || '检测中'}</span>
+      </div>
+      {status && status !== 'ok' && item?.detail && <p className="socket-detail">{item.detail}</p>}
+      {item?.action && item.action !== 'wizard' && <ServiceButton item={item} />}
+    </>
+  )
+}
+
+export function Connection({ close }: { close: () => void }) {
+  const { session, settings: s, overview: o, testing, summary, syncError, settingsError, overviewError } = useData()
+  const { run, notify } = useUI()
+  const [pending, setPending] = useState(false)
+  const test = async () => {
+    setPending(true)
+    try {
+      await run(api.testConnection, { kind: 'check', title: '测试连接', quiet: true })
+    } catch (e) {
+      notify(errorText(e), true)
+    } finally {
+      setPending(false)
+    }
+  }
+  const state = connection(o)
+  const checked = o && Date.parse(o.checkedAt) > 0
+  return (
+    <Dialog title="设备连接" onClose={close} className="pair-sheet">
+      <div className="dialog-body">
+        <div className="machines" data-state={state.kind}>
+          <div>
+            <Platform side="windows" size={22} />
+            <b>{session.hostname || 'Windows'}</b>
+            {s?.windows.tailscale_ip && (
+              <Copy label="复制 Windows 地址" value={s.windows.tailscale_ip}>
+                <code>{s.windows.tailscale_ip}</code>
+              </Copy>
+            )}
+          </div>
+          <Bridge working={testing} />
+          <div>
+            <Platform side="mac" size={24} />
+            <b>{s?.mac.tailscale_name || 'Mac'}</b>
+            {s?.mac.tailscale_ip && (
+              <Copy label="复制 Mac 地址" value={s.mac.tailscale_ip}>
+                <code>{s.mac.tailscale_ip}</code>
+              </Copy>
+            )}
           </div>
         </div>
-
-        <Machine side="mac" name={s.mac.tailscale_name || 'Mac'} ip={s.mac.tailscale_ip} online={macOnline} offline={o && !macOnline ? o.devices.text : undefined} />
-      </section>
-
-      <div className="sync-facts">
-        {o?.syncService.state && (
-          <Chip tone={o.syncService.state === 'ok' ? 'ok' : 'error'}>同步服务 · {o.syncService.text}</Chip>
+        {settingsError && <p className="error-line">{settingsError}</p>}
+        {overviewError && <p className="error-line">{overviewError}</p>}
+        {o?.devices.state && o.devices.state !== 'ok' && <Socket name="Tailscale" item={o.devices} />}
+        {(o || !overviewError) && (
+          <>
+            <Socket name="Windows 登录 Mac" alias={s?.mac.ssh_alias} item={o?.windowsToMac} />
+            <Socket name="Mac 登录 Windows" alias={s?.windows.mac_side_alias} item={o?.macToWindows} />
+            <Socket name="同步服务" item={o?.syncService} />
+          </>
         )}
-        {error ? <Chip tone="error">无法读取同步状态</Chip> : summary && (
-          <a href={href({ page: 'sync' })}><Chip tone={tones[summary.state]}>共享目录 · {summary.text}</Chip></a>
+        {(syncError || summary) && (
+          <div className="sync-summary">
+            <span>共享目录</span>
+            <span>{syncError || summary?.text}</span>
+          </div>
         )}
-        {overview.error && <Chip tone="warn">无法更新连接状态</Chip>}
+        {s && (
+          <Disclosure title="连接详情">
+            <dl className="facts">
+              {(
+                [
+                  ['Windows 用户', s.windows.user],
+                  ['默认命令行', s.defaultShell === 'powershell' ? 'PowerShell' : s.defaultShell],
+                  ['Mac 登录密钥', s.windows.mac_side_key],
+                  ['Mac 用户', s.mac.user],
+                  ['Mac 主机指纹', s.mac.host_key_fingerprint],
+                ] as const
+              ).map(([label, value]) =>
+                value ? (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>
+                      <Copy value={value}>
+                        <code>{value}</code>
+                      </Copy>
+                    </dd>
+                  </div>
+                ) : null,
+              )}
+            </dl>
+            {s.windowsSsh && <Security ssh={s.windowsSsh} />}
+          </Disclosure>
+        )}
+        <Button kind="text" small onClick={setup}>
+          {session.setupDone ? '重新运行设置向导' : '继续设置'}
+          <ArrowUpRight size={14} />
+        </Button>
       </div>
-
-      <div className="machine-details">
-        <section className="panel" aria-label="这台 Windows">
-          <Facts
-            rows={[
-              ['登录用户名', s.windows.user],
-              ['Mac 登录后使用', shellName(s.defaultShell)],
-              ['Mac 用来登录的密钥', s.windows.mac_side_key && <span className="mono small">{s.windows.mac_side_key}</span>],
-            ]}
-          />
-          {s.windowsSsh && <Security ssh={s.windowsSsh} />}
-        </section>
-        <section className="panel" aria-label="Mac">
-          <Facts
-            rows={[
-              ['登录用户名', s.mac.user],
-              ['Windows 上的别名', s.mac.ssh_alias && <span className="mono">{s.mac.ssh_alias}</span>],
-              ['主机指纹', s.mac.host_key_fingerprint && <span className="mono small">{s.mac.host_key_fingerprint}</span>],
-            ]}
-          />
-        </section>
-      </div>
-
-      <div className="connection__foot">
-        <LinkButton href={href({ page: 'setup' })} variant="ghost" size="sm">
-          重新运行设置向导
-        </LinkButton>
-      </div>
-    </div>
-  )
-}
-
-function shellName(v: string): string {
-  if (v === 'cmd') return 'CMD'
-  if (v === 'powershell') return 'PowerShell'
-  return v || '—'
-}
-
-function Machine({ side, name, ip, online, offline }: { side: 'windows' | 'mac'; name: string; ip?: string; online?: boolean; offline?: string }) {
-  return (
-    <motion.div className={`machine machine--${side}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.2, 0.7, 0.2, 1] }}>
-      <span className={`machine__screen ${online ? 'is-online' : ''}`} data-tip={online ? '在线' : offline}>
-        {side === 'windows' ? <IconWindows size={34} strokeWidth={1.5} /> : <IconMac size={34} strokeWidth={1.5} />}
-        <span className="machine__led" />
-      </span>
-      <span className="machine__name">{name}</span>
-      {ip ? <Copyable text={ip} size="sm" /> : <span className="muted">—</span>}
-      {offline && <span className="machine__offline">{offline}</span>}
-    </motion.div>
-  )
-}
-
-// Track 是一个方向的登录：轨道的颜色和终点的小圆标表示是否正常，轨道中间是可以复制的命令。
-function Track({ dir, item, command, hint, testing }: { dir: 'left' | 'right'; item?: HealthItem; command: string; hint: string; testing: boolean }) {
-  const pending = testing && !item?.state
-  const state = item?.state || 'unconfigured'
-  return (
-    <div className={`track track--${dir} track--${state} ${pending ? 'is-testing' : ''}`}>
-      <div className="track__rail">
-        <span className="track__line" />
-        <span className="track__pulse" />
-        <span className="track__end" data-tip={item?.text}>
-          {state === 'ok' ? <IconCheck size={12} strokeWidth={3} /> : state === 'error' ? <IconX size={12} strokeWidth={3} /> : null}
+      <div className="dialog-foot">
+        <span className="small muted">
+          {testing ? '正在测试连接' : checked ? formatTime(o.checkedAt) + ' 检测' : '尚未检测'}
         </span>
-        <span className="track__cmd" data-tip={hint}>
-          {command ? <Copyable text={command} size="md" prefix="$" /> : <span className="track__none">还没有配置</span>}
-        </span>
+        <Button onClick={test} icon={RefreshCw} busy={testing || pending} kind="primary">
+          测试连接
+        </Button>
       </div>
-      {state === 'error' && item?.detail && <p className="track__detail">{item.detail}</p>}
-      {state === 'skipped' && <p className="track__detail muted">未检测 · {item?.detail}</p>}
-    </div>
+    </Dialog>
   )
 }
-
-function Facts({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="facts">
-      {rows.map(([k, v]) => (
-        <div key={k} className="facts__row">
-          <dt>{k}</dt>
-          <dd>{v || '—'}</dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
-
 const ruleWord: Record<WindowsSSH['sshRule'], [boolean, string]> = {
   restricted: [true, '只允许 Mac'],
   broad: [true, '允许的地址比 Mac 多'],
@@ -173,9 +194,23 @@ const ruleWord: Record<WindowsSSH['sshRule'], [boolean, string]> = {
 function Security({ ssh }: { ssh: WindowsSSH }) {
   const [ruleOk, ruleText] = ruleWord[ssh.sshRule]
   const items: [boolean, string, string][] = [
-    [ssh.sshd.installed && ssh.sshd.automatic && ssh.sshd.running, 'SSH 服务', ssh.sshd.installed ? (ssh.sshd.running ? (ssh.sshd.automatic ? '运行中，开机自动启动' : '运行中，但不会开机启动') : '没有运行') : '没有安装'],
+    [
+      ssh.sshd.installed && ssh.sshd.automatic && ssh.sshd.running,
+      'SSH 服务',
+      ssh.sshd.installed
+        ? ssh.sshd.running
+          ? ssh.sshd.automatic
+            ? '运行中，开机自动启动'
+            : '运行中，但不会开机启动'
+          : '没有运行'
+        : '没有安装',
+    ],
     [ruleOk, 'SSH 防火墙', ruleText],
-    [ssh.panelRuleOk, `控制面板防火墙（${ssh.port}）`, ssh.panelRuleOk ? '只允许 Mac' : ssh.panelRuleProblem ?? '没有规则'],
+    [
+      ssh.panelRuleOk,
+      `控制面板防火墙（${ssh.port}）`,
+      ssh.panelRuleOk ? '只允许 Mac' : (ssh.panelRuleProblem ?? '没有规则'),
+    ],
   ]
   const broken = items.some(([ok]) => !ok)
   return (
@@ -190,9 +225,9 @@ function Security({ ssh }: { ssh: WindowsSSH }) {
         ))}
       </ul>
       {broken && (
-        <LinkButton href={href({ page: 'setup' })} variant="primary" size="sm">
+        <Button kind="text" small onClick={setup}>
           去修复
-        </LinkButton>
+        </Button>
       )}
     </div>
   )

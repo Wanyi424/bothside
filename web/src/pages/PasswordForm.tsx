@@ -1,53 +1,96 @@
 import { useState } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
+import { Button, IconButton } from '../ui/controls'
 import { api, errorText } from '../api'
-import { Button } from '../ui/Button'
-import { Input } from '../ui/controls'
 
-const MIN = 8
-
-// PasswordForm 设置或修改访问密码。设置向导和设置页共用。
-export function PasswordForm({ passwordSet, onSaved, submitText }: { passwordSet: boolean; onSaved: () => Promise<void>; submitText?: string }) {
+export function PasswordForm({
+  done,
+  passwordSet,
+  action = '保存密码',
+}: {
+  done: () => Promise<void>
+  passwordSet: boolean
+  action?: string
+}) {
   const [password, setPassword] = useState('')
-  const [again, setAgain] = useState('')
-  const [error, setError] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [show, setShow] = useState(false)
-  const short = password !== '' && [...password].length < MIN
-  const mismatch = again !== '' && password !== again
-  const strength = Math.min(4, Math.floor([...password].length / 4))
-
-  const submit = async () => {
-    setError('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const short = !!password && [...password].length < 8
+  const long = new TextEncoder().encode(password).length > 72
+  const mismatch = !!confirm && password !== confirm
+  const canSave = !!password && !!confirm && !short && !long && !mismatch
+  const save = async () => {
+    if (!canSave || busy) return
+    setBusy(true)
     try {
       await api.setPassword(password)
       setPassword('')
-      setAgain('')
-      await onSaved()
+      setConfirm('')
+      await done()
     } catch (e) {
-      setError(errorText(e))
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
     }
   }
-
   return (
-    <form className="pw" onSubmit={(e) => e.preventDefault()}>
-      <div className="pw__fields">
-        <div className="pw__field">
-          <Input type={show ? 'text' : 'password'} autoComplete="new-password" placeholder={passwordSet ? '新密码' : '访问密码'} value={password} onChange={(e) => setPassword(e.target.value)} />
-          <span className={`pw__meter pw__meter--${short ? 0 : strength}`} aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <i />
-          </span>
+    <form
+      className="password-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+    >
+      <div className="field">
+        <label htmlFor="new-password">{passwordSet ? '新访问密码' : '访问密码'}</label>
+        <div className="password-field">
+          <input
+            id="new-password"
+            data-initial-focus
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value)
+              setErr('')
+            }}
+            type={show ? 'text' : 'password'}
+            autoComplete="new-password"
+            className="input"
+            placeholder="至少 8 个字符"
+          />
+          <IconButton
+            label={show ? '隐藏密码' : '显示密码'}
+            icon={show ? EyeOff : Eye}
+            size={16}
+            onClick={() => setShow(!show)}
+          />
         </div>
-        <Input type={show ? 'text' : 'password'} autoComplete="new-password" placeholder="再输入一次" value={again} onChange={(e) => setAgain(e.target.value)} />
       </div>
-      <div className="pw__foot">
-        <span className={`pw__msg ${error || short || mismatch ? 'is-error' : ''}`}>{error || (short ? `至少 ${MIN} 个字符` : mismatch ? '两次输入不一致' : passwordSet ? '修改后，其他设备需要用新密码重新登录' : `至少 ${MIN} 个字符`)}</span>
-        <button type="button" className="text-btn text-btn--quiet" onClick={() => setShow(!show)}>
-          {show ? '隐藏' : '显示'}
-        </button>
-        <Button type="submit" variant="primary" size="sm" disabled={!password || !again || short || mismatch} onClick={submit}>
-          {submitText ?? (passwordSet ? '修改密码' : '保存')}
+      <label className="field">
+        确认密码
+        <input
+          value={confirm}
+          type={show ? 'text' : 'password'}
+          onChange={(e) => {
+            setConfirm(e.target.value)
+            setErr('')
+          }}
+          placeholder="再输入一次"
+          autoComplete="new-password"
+          className="input"
+        />
+      </label>
+      {short || long || mismatch || err ? (
+        <small className="danger-text" role="alert">
+          {err || (short ? '密码至少需要 8 个字符' : long ? '密码最多 72 字节' : '两次密码不一致')}
+        </small>
+      ) : (
+        passwordSet && <small className="muted">其他设备需要用新密码重新登录。</small>
+      )}
+      <div className="form-end">
+        <Button type="submit" kind="primary" busy={busy} disabled={!canSave}>
+          {action}
         </Button>
       </div>
     </form>
