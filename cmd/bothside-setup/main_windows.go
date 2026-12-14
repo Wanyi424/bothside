@@ -1,4 +1,4 @@
-// bothside 的安装程序：把 bothside.exe、mutagen.exe 和 mutagen-agents.tar.gz 装到
+// bothside 的安装程序：把主程序、Mutagen、辅助程序包和许可说明装到
 // %LOCALAPPDATA%\Programs\bothside，创建开始菜单快捷方式和卸载信息，然后启动 bothside。
 // 安装用的文件由 scripts/package.sh 放进 payload 文件夹后再编译。
 package main
@@ -15,6 +15,7 @@ import (
 var version = "dev"
 
 //go:embed payload/bothside.exe payload/mutagen.exe payload/mutagen-agents.tar.gz
+//go:embed payload/LICENSE payload/THIRD-PARTY-NOTICES.txt
 var payload embed.FS
 
 func main() {

@@ -144,7 +144,7 @@ two-way-safe 模式下，如果同一个文件在同步之前被两边改成了�
 - 部分 Windows 操作需要管理员权限，会弹出确认框。
 - 向导在作者电脑上只能验证"检测到已有配置"这条路径，因为作者的环境已经配置好了。完整的从零配置流程，需要一台没有配置过的 Windows 和一台没有配置过的 Mac 才能验证。
 - Mutagen 的更新已经放缓：2026 年 12 月检索时，没有找到 2026 年发布的新版本。
-- Mutagen 官方仓库中有一部分代码使用传染性许可证。正式分发前需要核实许可证的要求；如果不适合打包进安装包，改为在首次运行时自动下载。
+- 安装包使用 Mutagen 官方发行版，包含 SSPL 许可的组件。分发方式和源码位置见第 24.1 节。
 
 ## 10. 未采用的方案及原因
 
@@ -175,7 +175,7 @@ two-way-safe 模式下，如果同一个文件在同步之前被两边改成了�
 
 | 编号 | 事项 | 当前情况 |
 |---|---|---|
-| 1 | 开源许可证 | 已定：AGPL-3.0（2026-12-12），全文见项目根目录 `LICENSE`。作者原本希望"不可商用 + 二开必须开源"，但开源许可证不能限制商用；AGPL 要求改过的版本只要分发或通过网络提供，就必须公开全部源码，闭源商用走不通。随安装包分发的 Mutagen 许可证仍待处理，见第 24.1 节 |
+| 1 | 开源许可证 | 已定：AGPL-3.0（2026-12-12），全文见项目根目录 `LICENSE`。作者原本希望"不可商用 + 二开必须开源"，但开源许可证不能限制商用；AGPL 要求改过的版本只要分发或通过网络提供，就必须公开全部源码，闭源商用走不通。随安装包提供 Mutagen 许可和源码信息，见第 24.1 节 |
 | 2 | 打包工具 | 开发时已选定：用 Go 自己写安装程序，见第 24.1 节。作者如不同意可以再换 |
 
 # 第二部分：详细设计
@@ -526,10 +526,10 @@ Tailscale 本身会加密两台设备之间的通信，所以控制面板直接�
 - **打包方式**：没有使用 Inno Setup、NSIS 等第三方打包工具，而是用 Go 写了一个安装程序（`cmd/bothside-setup`），把 `bothside.exe`、`mutagen.exe`、`mutagen-agents.tar.gz` 嵌在里面。这样在 WSL 里就能构建，不需要在 Windows 上安装额外的工具。
   - 构建命令：`VERSION=0.1.0 scripts/package.sh`，生成 `build/bothside-setup-<版本>.exe`；
   - 默认从 Mutagen 的 GitHub 发布页下载官方 Windows 版；设置 `MUTAGEN_DIR` 可以改用本机已有的 Mutagen 0.18.1。
-- **安装程序做的事**：确认后安装到 `%LOCALAPPDATA%\Programs\bothside`，写入图标文件 `bothside.ico`，创建开始菜单快捷方式，在"设置 → 应用"里登记卸载信息，然后启动 bothside。bothside 正在运行时会提示先从托盘退出。已安装同版本的 Mutagen 时不覆盖（它可能正被同步服务占用）。
+- **安装程序做的事**：确认后安装到 `%LOCALAPPDATA%\Programs\bothside`，写入图标文件 `bothside.ico`，创建开始菜单快捷方式，在"设置 → 应用"里登记卸载信息，然后启动 bothside。bothside 正在运行时会提示先从托盘退出。已安装同版本时保留可能正在运行的 `mutagen.exe`，每次都写入 `mutagen-agents.tar.gz`，以便补齐缺失的辅助程序包。
 - **卸载**：`bothside.exe --uninstall`（"设置 → 应用"里点卸载就是运行它）。先确认，并要求先退出 bothside；如果 Mutagen 同步服务还在运行，会询问是否停止。删除开机自启、快捷方式、卸载信息和安装文件夹。保留配置文件、SSH 密钥和配置，以及防火墙规则"bothside 控制面板"（删除它需要管理员权限，卸载完成时会提示可以手动删除）。
 - **程序文件本身没有内嵌图标**，资源管理器里显示默认图标；开始菜单快捷方式和卸载信息使用 `bothside.ico`。
-- **Mutagen 的许可证**：Mutagen 的代码主体是 MIT 许可；但从 0.17 版起，官方发布的程序默认包含 `sspl` 目录下 SSPL 许可的代码。作者自己测试不受影响；正式公开分发前需要二选一：随安装包附上 Mutagen 的许可证文本并说明来源，或者自己编译不含 SSPL 代码的 Mutagen（Mutagen 的构建脚本不加 `--sspl` 参数即可）。
+- **Mutagen 的许可证**：Mutagen 的代码主体是 MIT 许可；但从 0.17 版起，官方发布的程序默认包含 `sspl` 目录下 SSPL 许可的代码。发布版使用[上游 0.18.1 的程序和辅助包](https://github.com/mutagen-io/mutagen/releases/tag/v0.18.1)。发布前，将同版本的 `mutagen.exe legal` 输出为 UTF-8 文件 `mutagen-legal.txt`，放在 `MUTAGEN_DIR` 目录下。打包脚本会将其与 Go、前端依赖的许可说明合并为 `THIRD-PARTY-NOTICES.txt`，和项目的 `LICENSE` 一同安装。发布说明提供 bothside 和 [Mutagen 对应版本的源码](https://github.com/mutagen-io/mutagen/tree/v0.18.1)入口。
 
 ### 24.2 调用 Mutagen
 

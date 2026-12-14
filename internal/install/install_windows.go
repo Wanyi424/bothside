@@ -30,9 +30,6 @@ const (
 	title        = "bothside 安装程序"
 )
 
-// Payload 是安装包里的文件，键是安装后的文件名。
-var payloadFiles = []string{"bothside.exe", "mutagen.exe", "mutagen-agents.tar.gz"}
-
 // Dir 返回安装位置。
 func Dir() string {
 	return filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "bothside")
@@ -65,14 +62,8 @@ func Install(payload fs.FS, version string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fail("无法创建安装文件夹：%v", err)
 	}
-	for _, name := range payloadFiles {
-		target := filepath.Join(dir, name)
-		if strings.HasPrefix(name, "mutagen") && sameMutagen(filepath.Join(dir, "mutagen.exe")) {
-			continue // 已经是同一个版本的 Mutagen，不用覆盖（它可能正被同步服务占用）
-		}
-		if err := copyFromFS(payload, name, target); err != nil {
-			return fail("无法写入 %s：%v\n\n如果 Mutagen 同步服务正在从这个位置运行，请先退出 bothside 再安装。", target, err)
-		}
+	if err := installPayload(payload, dir); err != nil {
+		return fail("%v\n\n如果 Mutagen 同步服务正在从这个位置运行，请先退出 bothside 再安装。", err)
 	}
 	icoPath := filepath.Join(dir, "bothside.ico")
 	if err := os.WriteFile(icoPath, icon.ICO(icon.Normal), 0o644); err != nil {
@@ -95,6 +86,26 @@ func fail(format string, args ...any) error {
 	msg := fmt.Sprintf(format, args...)
 	_ = winsys.Alert(title, msg)
 	return errors.New(msg)
+}
+
+// 安装器只嵌入指定文件。同版本的 mutagen.exe 可能正被同步服务占用，
+// 但它的版本不能说明辅助程序包已经安装，首次安装和修复都要写入辅助程序包。
+func installPayload(payload fs.FS, dir string) error {
+	files, err := fs.ReadDir(payload, ".")
+	if err != nil {
+		return fmt.Errorf("无法读取安装包：%w", err)
+	}
+	for _, file := range files {
+		name := file.Name()
+		target := filepath.Join(dir, name)
+		if name == "mutagen.exe" && sameMutagen(target) {
+			continue
+		}
+		if err := copyFromFS(payload, name, target); err != nil {
+			return fmt.Errorf("无法写入 %s：%w", target, err)
+		}
+	}
+	return nil
 }
 
 // sameMutagen 判断已安装的 Mutagen 是否就是内置的版本。
