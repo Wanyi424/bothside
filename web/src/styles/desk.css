@@ -49,19 +49,7 @@ button {
 }
 .wordmark circle,
 .wordmark path {
-  transition:
-    transform var(--glide),
-    fill 0.45s,
-    opacity 0.25s;
-}
-.wordmark:hover circle:first-child {
-  transform: translateX(-4px);
-}
-.wordmark:hover circle:nth-child(2) {
-  transform: translateX(4px);
-}
-.wordmark:hover path {
-  opacity: 0;
+  transition: fill 0.45s;
 }
 .devices,
 .devices > span,

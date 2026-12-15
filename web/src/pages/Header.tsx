@@ -1,19 +1,57 @@
 import { ChevronDown, History, Cable, Sun, Moon, Settings, CircleAlert } from 'lucide-react'
 import { flushSync } from 'react-dom'
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react'
+import { animateSingleValue, motion, AnimatePresence, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
 import { useData, useUI, type Theme } from '../panel'
 import { Platform } from '../ui/controls'
 import { connection } from '../status'
 import { goTo } from '../route'
 import { batches } from '../transfers'
 
+// 双圆轻回弹，末帧准确落在目标位置。
+function wordmarkSpring(t: number) {
+  return t >= 1 ? 1 : 1 - Math.exp(-7.4 * t) * (Math.cos(8.55 * t) + (7.4 / 8.55) * Math.sin(8.55 * t))
+}
+
 export function Wordmark({ go }: { go?: () => void }) {
+  const reduce = useReducedMotion()
+  const halfGap = useMotionValue(7)
+  const opacity = useMotionValue(1)
+  const left = useTransform(halfGap, (x) => 20 - x)
+  const right = useTransform(halfGap, (x) => 20 + x)
+  // 交点始终在 x = 20 上。合拢时沿用原标志的弧线端点，移动时按半径 12 求交点。
+  const overlap = useTransform(halfGap, (x) => {
+    const h = x === 7 ? 9.75 : Math.sqrt(12 ** 2 - x ** 2)
+    return `M20 ${13 - h}A12 12 0 0 1 20 ${13 + h}A12 12 0 0 1 20 ${13 - h}Z`
+  })
+
+  function spread(open: boolean) {
+    const target = open ? 11 : 7
+    const alpha = open ? 0 : 1
+    if (reduce) {
+      halfGap.jump(target)
+      opacity.jump(alpha)
+      return
+    }
+    // 中途反向时，从当前位置接续，并按剩余距离缩短时长。
+    const distance = Math.abs(target - halfGap.get()) / 4
+    const duration = 0.5 * Math.min(1, Math.max(0.4, Math.sqrt(distance)))
+    animateSingleValue(halfGap, target, { duration, ease: wordmarkSpring })
+    animateSingleValue(opacity, alpha, { duration: duration / 2, ease: [0.25, 0.1, 0.25, 1] })
+  }
+
   return (
-    <button className="wordmark" onClick={go} type="button" aria-label="bothside 首页">
+    <button
+      className="wordmark"
+      onClick={go}
+      onPointerEnter={() => spread(true)}
+      onPointerLeave={() => spread(false)}
+      type="button"
+      aria-label="bothside 首页"
+    >
       <svg width="40" height="26" viewBox="0 0 40 26" aria-hidden="true">
-        <circle cx="13" cy="13" r="12" fill="currentColor" />
-        <circle cx="27" cy="13" r="12" fill="var(--accent)" opacity=".94" />
-        <path d="M20 3.25A12 12 0 0 1 20 22.75A12 12 0 0 1 20 3.25Z" fill="var(--paper)" />
+        <motion.circle cx={left} cy="13" r="12" fill="currentColor" />
+        <motion.circle cx={right} cy="13" r="12" fill="var(--accent)" opacity=".94" />
+        <motion.path d={overlap} fill="var(--paper)" opacity={opacity} />
       </svg>
       bothside
     </button>
