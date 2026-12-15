@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, Pause, Play, Search, X 
 import type { SessionView } from '../api'
 import { baseName, formatClock } from '../format'
 import { displayName } from '../status'
-import { direction, platform, percentage } from '../transfers'
+import { direction, platform, percentage, sameFile } from '../transfers'
 import { IconButton, Platform } from '../ui/controls'
 import { Reels, spring } from './art'
 import { FileMark, FilePaths, fileKey, isCurrent, sizeText } from './FileFeed'
@@ -27,8 +27,10 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
     if (scroll.current) scroll.current.scrollTop = 0
   }
   useEffect(follow, [query])
-  const matches = (held ?? rows).filter((r) => r.path.toLowerCase().includes(query.trim().toLowerCase()))
-  const fresh = held ? rows.filter((r) => !held.some((h) => fileKey(r) === fileKey(h))).length : 0
+  const visible = held ?? rows
+  const term = query.trim().toLowerCase()
+  const matches = term ? visible.filter((r) => r.path.toLowerCase().includes(term)) : visible
+  const fresh = held ? rows.reduce((n, r) => (held.some((h) => sameFile(r, h)) ? n : n + 1), 0) : 0
   return (
     <div className="jr-batch">
       <section className="jr-receipt jr-transfer" data-pause={v.paused}>
@@ -144,8 +146,9 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
             {matches.map((item) => {
               const key = fileKey(item),
                 open = active === key
-              const f = held ? (rows.find((row) => fileKey(row) === key) ?? item) : item
+              const f = held ? (rows.find((row) => sameFile(row, item)) ?? item) : item
               const live = isCurrent(v, f)
+              const size = sizeText(f, live)
               return (
                 <motion.div
                   key={key}
@@ -169,13 +172,13 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
                     <span className="ellipsis" title={f.path}>
                       {baseName(f.path)}
                     </span>
-                    <small title={sizeText(f, live)}>{sizeText(f, live)}</small>
+                    <small title={size}>{size}</small>
                     <time>
                       {live
                         ? f.expectedSize
                           ? percentage(f.receivedSize, f.expectedSize) + '%'
                           : '接收中'
-                        : formatClock(new Date(f.seen).toISOString())}
+                        : formatClock(f.seen)}
                     </time>
                     <ChevronDown size={14} />
                   </button>

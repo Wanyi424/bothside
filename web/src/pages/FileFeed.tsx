@@ -15,12 +15,12 @@ import {
 import type { SessionView } from '../api'
 import { baseName, formatAgo, formatSize, formatTime } from '../format'
 import { useNow } from '../hooks'
-import { direction, fullPath, percentage, platform, type FileEvent } from '../transfers'
+import { direction, fullPath, percentage, platform, sameFile, type FileEvent } from '../transfers'
 import { Copy, Dialog, Platform } from '../ui/controls'
 import { glide, spring } from './art'
 
 export function FileMark({ path }: { path: string }) {
-  const ext = path.split('.').at(-1)?.toLowerCase()
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
   const kind =
     ext === 'fig'
       ? 'fig'
@@ -126,8 +126,8 @@ export function Recent({ v, rows, more }: { v: SessionView; rows: FileEvent[]; m
       }}
     >
       <AnimatePresence initial={false} mode="popLayout">
-        {visible.slice(0, more ? visible.length : 4).map((item) => {
-          const f = held ? (rows.find((r) => fileKey(r) === fileKey(item)) ?? item) : item
+        {(more ? visible : visible.slice(0, 4)).map((item) => {
+          const f = held ? (rows.find((r) => sameFile(r, item)) ?? item) : item
           const { from, to } = direction(v, f.receiver)
           const live = isCurrent(v, f)
           return (
@@ -157,7 +157,7 @@ export function Recent({ v, rows, more }: { v: SessionView; rows: FileEvent[]; m
                   ? f.expectedSize
                     ? percentage(f.receivedSize, f.expectedSize) + '%'
                     : '接收中'
-                  : formatAgo(new Date(f.seen).toISOString(), now)}
+                  : formatAgo(f.seen, now)}
               </time>
               <ChevronRight size={14} />
             </motion.button>
@@ -167,7 +167,7 @@ export function Recent({ v, rows, more }: { v: SessionView; rows: FileEvent[]; m
       {file && (
         <FileInfo
           v={v}
-          file={rows.find((r) => fileKey(r) === fileKey(file)) ?? file}
+          file={rows.find((r) => sameFile(r, file)) ?? file}
           close={() => {
             setFile(null)
             hold(null)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"bothside/internal/mutagen"
@@ -21,13 +22,18 @@ type monitoredLister struct {
 	fakeLister
 	ready   chan func([]mutagen.Session)
 	stopped chan struct{}
+	fail    chan struct{}
 }
 
 func (m *monitoredLister) Monitor(ctx context.Context, update func([]mutagen.Session)) error {
 	m.ready <- update
-	<-ctx.Done()
-	close(m.stopped)
-	return ctx.Err()
+	select {
+	case <-ctx.Done():
+		close(m.stopped)
+		return ctx.Err()
+	case <-m.fail:
+		return errors.New("监视进程退出")
+	}
 }
 
 func TestSharedSessionMonitor(t *testing.T) {
@@ -44,7 +50,7 @@ func TestSharedSessionMonitor(t *testing.T) {
 		if err := json.Unmarshal(s.hub.take(sub)["sessionState"], &snapshot); err != nil || len(snapshot.Sessions) != 1 || snapshot.Sessions[0].State != want || snapshot.Summary.State != want {
 			t.Errorf("会话变化未推送：%v %v", snapshot, err)
 		}
-		cached, err := s.sessionCache.get(t.Context())
+		cached, err := s.SessionReader().List(t.Context())
 		if err != nil || len(cached) != 1 || cached[0].Status != status || m.calls != 0 {
 			t.Error("快照与查询结果不一致")
 		}
@@ -55,6 +61,65 @@ func TestSharedSessionMonitor(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("最后一个页面关闭后监视没有停止")
 	}
+}
+
+func TestSessionWatchFallbackAndRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &monitoredLister{ready: make(chan func([]mutagen.Session)), stopped: make(chan struct{}), fail: make(chan struct{})}
+		m.list = []mutagen.Session{{Identifier: "demo", Status: "watching"}}
+		s := newServerWithLister(t, m)
+		sub := s.hub.subscribe()
+		defer s.hub.unsubscribe(sub)
+		stop := s.watchSessions()
+		defer stop()
+		update := <-m.ready
+		read := func(wantCalls int) {
+			t.Helper()
+			if _, err := s.SessionReader().List(t.Context()); err != nil || m.calls != wantCalls {
+				t.Fatalf("List 调用了 %d 次，预期 %d 次，错误 %v", m.calls, wantCalls, err)
+			}
+		}
+		// SSE 已连接，但监视进程还没有返回数据。
+		read(1)
+		time.Sleep(3 * time.Second)
+		read(2)
+		update([]mutagen.Session{{Status: "watching"}})
+		if string(s.hub.take(sub)["sessionWatch"]) != "true" {
+			t.Fatal("首份快照未开启低频核对")
+		}
+		late := s.hub.subscribe()
+		defer s.hub.unsubscribe(late)
+		if string(s.hub.take(late)["sessionWatch"]) != "true" {
+			t.Fatal("新页面未收到监视状态")
+		}
+		// 托盘每 10 秒读取，安静期间每 30 秒实际查询一次。
+		for _, want := range []int{2, 2, 3} {
+			time.Sleep(10 * time.Second)
+			read(want)
+		}
+		s.InvalidateSessions()
+		if s.sessionCache.list != nil {
+			t.Fatal("缓存失效后仍引用旧的会话列表")
+		}
+		read(4)
+
+		m.fail <- struct{}{}
+		synctest.Wait()
+		if string(s.hub.take(sub)["sessionWatch"]) != "false" {
+			t.Fatal("监视中断后没有通知页面恢复轮询")
+		}
+		read(5)
+		time.Sleep(3 * time.Second)
+		read(6)
+		time.Sleep(7 * time.Second)
+		update = <-m.ready
+		update(nil) // 空列表也是有效快照
+		if string(s.hub.take(sub)["sessionWatch"]) != "true" {
+			t.Fatal("重连后没有重新启用监视")
+		}
+		time.Sleep(10 * time.Second)
+		read(6)
+	})
 }
 
 func (f *fakeLister) List(context.Context) ([]mutagen.Session, error) {

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CircleCheck, CircleX, LoaderCircle, Minus, RefreshCw, ArrowUpRight, TriangleAlert } from 'lucide-react'
 import { api, type HealthItem, type WindowsSSH } from '../api'
+import { overviewData } from '../data'
 import { useData, useUI, errorText } from '../panel'
 import { Button, Copy, Dialog, Disclosure, Platform } from '../ui/controls'
 import { goTo } from '../route'
@@ -89,6 +90,10 @@ export function Connection({ close }: { close: () => void }) {
   const { session, settings: s, overview: o, testing, summary, syncError, settingsError, overviewError } = useData()
   const { run, notify } = useUI()
   const [pending, setPending] = useState(false)
+  // 先展示上次结果和检测时间，同时核对当前连接。
+  useEffect(() => {
+    void overviewData.reload(true)
+  }, [])
   const test = async () => {
     setPending(true)
     try {

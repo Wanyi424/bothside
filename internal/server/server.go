@@ -51,7 +51,7 @@ type Options struct {
 	MacFS MacFS
 
 	// Health 检测整条链路的状态，手动测试时逐项报告结果。
-	Health func(ctx context.Context, report health.Progress) health.Overview
+	Health func(ctx context.Context, lister SessionLister, report health.Progress) health.Overview
 	// Ops 记录耗时操作的过程，页面实时显示。
 	Ops    *ops.Manager
 	Wizard *wizard.Wizard

@@ -76,7 +76,7 @@ func (c *Client) List(ctx context.Context) ([]Session, error) {
 		return nil, err
 	}
 	list, err := parseList(out)
-	if err == nil {
+	if err == nil && ops.Enabled(ctx) {
 		ops.Info(ctx, fmt.Sprintf("同步服务正在运行，共 %d 个同步会话", len(list)))
 	}
 	return list, err
@@ -100,12 +100,8 @@ func (c *Client) Monitor(ctx context.Context, update func([]Session)) error {
 	}()
 	decoder := json.NewDecoder(out)
 	for {
-		var raw json.RawMessage
-		if err := decoder.Decode(&raw); err != nil {
-			return err
-		}
-		list, err := parseList(raw)
-		if err != nil {
+		var list []Session
+		if err := decoder.Decode(&list); err != nil {
 			return err
 		}
 		update(list)
@@ -228,13 +224,6 @@ func parseList(data []byte) ([]Session, error) {
 	var list []Session
 	if err := json.Unmarshal(data, &list); err != nil {
 		return nil, fmt.Errorf("无法解析 Mutagen 的输出：%w", err)
-	}
-	// 再按原始结构读一遍，找出 bothside 无法原样重建的设置（"接管"时要用）。
-	var raw []map[string]any
-	if err := json.Unmarshal(data, &raw); err == nil && len(raw) == len(list) {
-		for i := range list {
-			list[i].UnsupportedSettings = unsupportedSettings(raw[i])
-		}
 	}
 	return list, nil
 }

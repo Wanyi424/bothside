@@ -128,11 +128,10 @@ button {
   height: 3.5px;
   background: var(--tint);
   border-radius: 50%;
-  animation: route 2.25s ease-in-out infinite;
   transition: background 0.44s;
 }
 .bridge.working i {
-  animation-duration: 0.8s;
+  animation: route 0.8s ease-in-out infinite;
 }
 @keyframes route {
   0%,

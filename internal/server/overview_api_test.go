@@ -9,6 +9,7 @@ import (
 
 	"bothside/internal/health"
 	"bothside/internal/ops"
+	"bothside/internal/sessions"
 )
 
 func TestCheckReportsFailedStepAndSupersedesOlderRead(t *testing.T) {
@@ -18,7 +19,7 @@ func TestCheckReportsFailedStepAndSupersedesOlderRead(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	partial := make(chan struct{})
 	resume := make(chan struct{})
-	s.opts.Health = func(ctx context.Context, report health.Progress) health.Overview {
+	s.opts.Health = func(ctx context.Context, _ SessionLister, report health.Progress) health.Overview {
 		if report == nil {
 			close(started)
 			<-release
@@ -68,7 +69,7 @@ func TestCheckReportsFailedStepAndSupersedesOlderRead(t *testing.T) {
 func TestOverviewFreshRead(t *testing.T) {
 	s := newTestServer(t)
 	calls := 0
-	s.opts.Health = func(context.Context, health.Progress) health.Overview {
+	s.opts.Health = func(context.Context, SessionLister, health.Progress) health.Overview {
 		calls++
 		return health.Overview{CheckedAt: time.Now(), SetupDone: calls > 1}
 	}
@@ -82,4 +83,52 @@ func TestOverviewFreshRead(t *testing.T) {
 	if calls != 2 {
 		t.Errorf("实际检测了 %d 次", calls)
 	}
+}
+
+func TestOverviewReusesSessionsExceptForManualCheck(t *testing.T) {
+	lister := &fakeLister{}
+	s := newServerWithLister(t, lister)
+	s.opts.Health = func(ctx context.Context, l SessionLister, report health.Progress) health.Overview {
+		if _, err := l.List(ctx); err != nil {
+			t.Errorf("读取会话失败：%v", err)
+		}
+		return health.Overview{CheckedAt: time.Now()}
+	}
+	s.do(t, false, call{method: "GET", host: localHost, path: "/api/sessions"})
+	s.do(t, false, call{method: "GET", host: localHost, path: "/api/overview"})
+	if lister.calls != 1 {
+		t.Fatalf("自动检测未复用会话查询，调用了 %d 次", lister.calls)
+	}
+	rec := s.do(t, false, call{method: "POST", host: localHost, path: "/api/overview/check", body: "{}"})
+	waitOpDone(t, s, rec)
+	if lister.calls != 2 {
+		t.Fatalf("手动测试应直接读取最新会话，调用了 %d 次", lister.calls)
+	}
+}
+
+func TestOverviewRefreshIntervals(t *testing.T) {
+	s := newTestServer(t)
+	ok := health.Item{State: "ok"}
+	v := health.Overview{Devices: ok, WindowsToMac: ok, MacToWindows: ok, SyncService: ok, Shares: &sessions.Summary{}}
+	calls := 0
+	s.opts.Health = func(context.Context, SessionLister, health.Progress) health.Overview {
+		calls++
+		return v
+	}
+	check := func(age time.Duration, want int) {
+		t.Helper()
+		s.overview.at = time.Now().Add(-age)
+		s.do(t, false, call{method: "GET", host: localHost, path: "/api/overview"})
+		if calls != want {
+			t.Fatalf("上次检测距今 %v，检测次数 %d，预期 %d", age, calls, want)
+		}
+	}
+	s.overview.value = v
+	check(time.Minute, 0)
+	check(2*time.Minute, 1)
+	s.overview.value.MacToWindows.State = "error"
+	check(20*time.Second, 1)
+	check(30*time.Second, 2)
+	s.overview.value.Shares = &sessions.Summary{Disconnected: 1}
+	check(30*time.Second, 3)
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"bothside/internal/config"
 )
@@ -86,6 +87,16 @@ func TestLocalAccessNeedsNoLogin(t *testing.T) {
 	}
 	if resp.RemoteAccess.State != "disabled" {
 		t.Errorf("没设密码时远程访问应为 disabled，实际 %q", resp.RemoteAccess.State)
+	}
+}
+
+func TestNewLoginDropsOnlyExpiredSessions(t *testing.T) {
+	store := newSessionStore()
+	other := store.create()
+	store.tokens["expired"] = time.Now().Add(-time.Minute)
+	current := store.create()
+	if len(store.tokens) != 2 || !store.valid(other) || !store.valid(current) {
+		t.Fatal("新登录时应清理过期凭证并保留其他有效登录")
 	}
 }
 

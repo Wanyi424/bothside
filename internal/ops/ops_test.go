@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -128,6 +129,40 @@ func TestSnapshotAfterDroppedLines(t *testing.T) {
 	tail, _ := op.Snapshot(snap.LastSeq - 2)
 	if len(tail.Lines) != 2 {
 		t.Fatalf("tail %d", len(tail.Lines))
+	}
+}
+
+func TestLogWrapAndResume(t *testing.T) {
+	op := &Op{}
+	const last = 2*maxLines + 3
+	for i := 1; i <= last; i++ {
+		op.Log(KindStdout, "line "+strconv.Itoa(i)+".")
+	}
+	for _, after := range []int{0, last - maxLines, last - 5, last - 1, last, last + 1} {
+		snap, _ := op.Snapshot(after)
+		skip := max(after, last-maxLines)
+		if snap.Dropped != last-maxLines || snap.LastSeq != last || snap.Lines == nil || len(snap.Lines) != max(0, last-skip) {
+			t.Fatalf("after=%d, dropped=%d, last=%d, lines=%d", after, snap.Dropped, snap.LastSeq, len(snap.Lines))
+		}
+		for i, line := range snap.Lines {
+			if line.Seq != skip+i+1 || line.Text != "line "+strconv.Itoa(line.Seq)+"." {
+				t.Fatalf("after=%d, line[%d]=%+v", after, i, line)
+			}
+		}
+	}
+	if op.matchesLocked("line 5003.") || !op.matchesLocked("line 5004.") || !op.matchesLocked("line 10003.") {
+		t.Error("搜索未限定在保留的日志内")
+	}
+	old, changed := op.Snapshot(0)
+	op.Log(KindStdout, "next")
+	select {
+	case <-changed:
+	default:
+		t.Fatal("没有通知等待中的页面")
+	}
+	tail, next := op.Snapshot(last)
+	if len(tail.Lines) != 1 || tail.Lines[0].Text != "next" || old.Lines[0].Seq != last-maxLines+1 || next == changed || next == nil {
+		t.Fatal("增量日志、历史快照或下一次通知不正确")
 	}
 }
 

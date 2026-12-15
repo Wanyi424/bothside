@@ -52,10 +52,13 @@ export function connectLive() {
   fallbackTimer ??= window.setInterval(reconcile, 3000)
   document.addEventListener('visibilitychange', reconcile)
   es.addEventListener('overview', (e) => overviewData.push(JSON.parse(e.data)))
+  // SSE 连通后，仍要等 Mutagen 监视进程送来首份快照，才能放慢定时查询。
+  es.addEventListener('sessionWatch', (e) => sessionsData.setWatchInterval(JSON.parse(e.data) ? 30000 : undefined))
   es.addEventListener('sessionState', (e) => sessionsData.push(JSON.parse(e.data)))
   es.addEventListener('ops', (e) => set({ ops: JSON.parse((e as MessageEvent).data) as OpSummary[] }))
   es.addEventListener('wizard', (e) => set({ wizard: JSON.parse((e as MessageEvent).data) as WizardState }))
   es.onerror = () => {
+    sessionsData.setWatchInterval()
     set({ connected: false })
     if (es.readyState === EventSource.CLOSED) {
       es.close()

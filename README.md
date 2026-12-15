@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.4.0/bothside-setup-0.4.0.exe"><strong>下载 Windows 版</strong></a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
+  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.4.1/bothside-setup-0.4.1.exe"><strong>下载 Windows 版</strong></a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
 </p>
 
 <p align="center">
@@ -32,11 +32,11 @@
 
 ### 在 Windows 上安装
 
-[**下载 bothside v0.4.0（Windows x64）**](https://github.com/Wanyi424/bothside/releases/download/v0.4.0/bothside-setup-0.4.0.exe) · [版本说明](https://github.com/Wanyi424/bothside/releases/tag/v0.4.0) · [从源码构建](#参与开发)
+[**下载 bothside v0.4.1（Windows x64）**](https://github.com/Wanyi424/bothside/releases/download/v0.4.1/bothside-setup-0.4.1.exe) · [版本说明](https://github.com/Wanyi424/bothside/releases/tag/v0.4.1) · [从源码构建](#参与开发)
 
-运行 `bothside-setup-0.4.0.exe`，安装后浏览器会自动打开设置向导。安装包已包含 Mutagen。当前版本未做 Windows 代码签名，请从本仓库的 [Releases](https://github.com/Wanyi424/bothside/releases) 下载。
+运行 `bothside-setup-0.4.1.exe`，安装后浏览器会自动打开控制面板，首次使用时进入设置向导。安装包已包含 Mutagen。当前版本未做 Windows 代码签名，请从本仓库的 [Releases](https://github.com/Wanyi424/bothside/releases) 下载。
 
-如果已经用过本地测试版，请先从系统托盘退出 bothside，再安装新版。安装会保留已有配置。
+从旧版升级时，请先从系统托盘退出 bothside，再安装新版。安装会保留已有配置。
 
 ### 连接两台电脑
 

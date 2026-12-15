@@ -20,7 +20,12 @@ export function useOp(id: string | null | undefined): { op: OpSnapshot | null; e
       next.steps ??= []
       setOp((prev) => {
         if (!prev || prev.id !== next.id) return next
-        const fresh = next.lines.filter((l) => l.seq > prev.lastSeq)
+        // 正常推送已经按序号递增，只有重连补发出现重叠时才需要过滤。
+        const fresh =
+          next.lines.length && next.lines[0].seq <= prev.lastSeq
+            ? next.lines.filter((l) => l.seq > prev.lastSeq)
+            : next.lines
+        if (fresh.length === MAX_LINES && fresh === next.lines) return next
         let lines = fresh.length ? prev.lines.concat(fresh) : prev.lines
         if (lines.length > MAX_LINES) lines = lines.slice(lines.length - MAX_LINES)
         return { ...next, lines }

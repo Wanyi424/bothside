@@ -176,7 +176,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err := s.Mutagen.Terminate(ctx, id); err != nil {
 		return explain("删除同步会话", err)
 	}
-	if isManaged(sess) {
+	if sess.Managed() {
 		log.Step("从 bothside 的配置文件里删除")
 		return s.Store.Update(func(c *config.Config) { c.RemoveShare(sess.Name) })
 	}
@@ -234,7 +234,7 @@ func (s *Service) UpdateIgnores(ctx context.Context, id string, ignoreVCS bool, 
 	if err != nil {
 		return err
 	}
-	if !isManaged(sess) {
+	if !sess.Managed() {
 		return errors.New("这是手动创建的会话，需要先\"接管\"才能修改设置")
 	}
 	ignores = CleanIgnores(ignores)
@@ -263,7 +263,7 @@ func (s *Service) Adopt(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if isManaged(sess) {
+	if sess.Managed() {
 		return errors.New("这个会话已经由 bothside 管理了")
 	}
 	if reason := sessions.AdoptBlockReason(sess, s.Store.Get()); reason != "" {
@@ -273,7 +273,7 @@ func (s *Service) Adopt(ctx context.Context, id string) error {
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	labels[sessions.ManagedLabelKey] = sessions.ManagedLabelValue
+	labels[mutagen.ManagedLabelKey] = mutagen.ManagedLabelValue
 
 	old := specFromSession(sess, sess.Labels)
 	next := specFromSession(sess, labels)
@@ -357,10 +357,6 @@ func (s *Service) changed() {
 	}
 }
 
-func isManaged(sess mutagen.Session) bool {
-	return sess.Labels[sessions.ManagedLabelKey] == sessions.ManagedLabelValue
-}
-
 func nameTaken(name string, list []mutagen.Session, cfg config.Config) bool {
 	if _, ok := cfg.FindShare(name); ok {
 		return true
@@ -403,7 +399,7 @@ func usedPaths(list []mutagen.Session, cfg config.Config) []usedPath {
 func shareSpec(share config.Share, macAlias string, paused bool) mutagen.CreateSpec {
 	return mutagen.CreateSpec{
 		Name:      share.Name,
-		Labels:    map[string]string{sessions.ManagedLabelKey: sessions.ManagedLabelValue},
+		Labels:    map[string]string{mutagen.ManagedLabelKey: mutagen.ManagedLabelValue},
 		Mode:      share.SyncMode(),
 		Alpha:     share.WindowsPath,
 		Beta:      macAlias + ":" + share.MacPath,

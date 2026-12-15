@@ -18,19 +18,26 @@ function toDate(iso: string | number | Date): Date {
   return iso instanceof Date ? iso : new Date(iso)
 }
 
+// 日志和文件列表会一次显示很多时间，按需创建并复用同一个格式器。
+let clock: Intl.DateTimeFormat | undefined
+function clockText(date: Date) {
+  clock ??= new Intl.DateTimeFormat('zh-CN', { hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false })
+  return clock.format(date)
+}
+
 // 时间：今天只显示时分秒，其他日子带上日期。
 export function formatTime(iso: string | number | Date): string {
   const d = toDate(iso)
   if (Number.isNaN(d.getTime())) return String(iso)
   const now = new Date()
-  const time = d.toLocaleTimeString('zh-CN', { hour12: false })
+  const time = clockText(d)
   if (d.toDateString() === now.toDateString()) return time
   return `${d.getMonth() + 1}月${d.getDate()}日 ${time}`
 }
 
-export function formatClock(iso: string): string {
+export function formatClock(iso: string | number): string {
   const d = toDate(iso)
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString('zh-CN', { hour12: false })
+  return Number.isNaN(d.getTime()) ? String(iso) : clockText(d)
 }
 
 // 时长：不到 10 秒保留一位小数。
@@ -45,7 +52,7 @@ export function formatDuration(ms: number): string {
 }
 
 // 相对时间，比如"12 秒前"。
-export function formatAgo(iso: string, now = Date.now()): string {
+export function formatAgo(iso: string | number, now = Date.now()): string {
   const d = toDate(iso).getTime()
   if (Number.isNaN(d)) return ''
   const s = Math.max(0, Math.round((now - d) / 1000))

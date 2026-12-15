@@ -10,7 +10,6 @@ import (
 
 	"bothside/internal/config"
 	"bothside/internal/mutagen"
-	"bothside/internal/sessions"
 )
 
 type fakeMutagen struct {
@@ -83,7 +82,7 @@ func existing(name, win, mac string, managed bool) mutagen.Session {
 		Beta:       mutagen.Endpoint{Protocol: "ssh", Host: "mac-dev", Path: mac},
 	}
 	if managed {
-		s.Labels = map[string]string{sessions.ManagedLabelKey: sessions.ManagedLabelValue}
+		s.Labels = map[string]string{mutagen.ManagedLabelKey: mutagen.ManagedLabelValue}
 	}
 	return s
 }

@@ -10,14 +10,15 @@ import (
 	"bothside/internal/sessions"
 )
 
-// SessionLister 读取全部同步会话。正式运行时就是 *mutagen.Client。
+// SessionLister 读取全部同步会话。
 type SessionLister interface {
 	List(ctx context.Context) ([]mutagen.Session, error)
 }
 
 const (
-	// 多个页面同时查询时，避免频繁启动 mutagen 进程。
+	// 收到监视进程的首份快照后，空闲时每 30 秒核对一次。没有推送时只合并短时间内的查询。
 	sessionCacheTTL = time.Second
+	monitorCacheTTL = 30 * time.Second
 	listTimeout     = 15 * time.Second
 )
 
@@ -25,29 +26,49 @@ const (
 type sessionCache struct {
 	lister SessionLister
 
-	mu   sync.Mutex
-	at   time.Time
-	list []mutagen.Session
-	err  error
+	mu      sync.Mutex
+	monitor context.Context // 提供最新快照的监视进程，退出后立即恢复短缓存
+	at      time.Time
+	list    []mutagen.Session
+	err     error
+}
+
+// SessionReader 让托盘、面板和自动连接检查共用状态。变更操作和手动测试仍直接查询 Mutagen。
+func (s *Server) SessionReader() SessionLister {
+	if s.sessionCache == nil {
+		return nil
+	}
+	return s.sessionCache
 }
 
 func (c *sessionCache) invalidate() {
 	c.mu.Lock()
-	c.at = time.Time{}
+	c.clearLocked()
 	c.mu.Unlock()
 }
 
-func (c *sessionCache) get(ctx context.Context) ([]mutagen.Session, error) {
+func (c *sessionCache) clearLocked() {
+	c.at, c.list, c.err = time.Time{}, nil, nil
+}
+
+func (c *sessionCache) List(ctx context.Context) ([]mutagen.Session, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.at.IsZero() && time.Since(c.at) < sessionCacheTTL {
+	ttl := sessionCacheTTL
+	if c.monitor != nil && c.monitor.Err() == nil && c.err == nil {
+		ttl = monitorCacheTTL
+	}
+	if time.Since(c.at) < ttl {
 		return c.list, c.err
 	}
-	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	listCtx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
-	c.list, c.err = c.lister.List(ctx)
-	c.at = time.Now()
-	return c.list, c.err
+	list, err := c.lister.List(listCtx)
+	// 页面关闭引起的取消不应把托盘或其他页面的状态改成失败。
+	if ctx.Err() == nil {
+		c.list, c.err, c.at = list, err, time.Now()
+	}
+	return list, err
 }
 
 type sessionsResponse struct {
@@ -96,18 +117,30 @@ func (s *Server) watchSessions() func() {
 }
 
 func (s *Server) streamSessions(ctx context.Context, m sessionMonitor) {
+	c := s.sessionCache
 	for ctx.Err() == nil {
 		// 同步服务重启期间由页面的定时查询兜底。
 		m.Monitor(ctx, func(list []mutagen.Session) {
-			c := s.sessionCache
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			if ctx.Err() != nil {
 				return
 			}
+			if c.monitor != ctx {
+				c.monitor = ctx
+				s.hub.publish("sessionWatch", true)
+			}
 			c.list, c.err, c.at = list, nil, time.Now()
 			s.hub.publish("sessionState", s.sessionState(list))
 		})
+		// 浏览器连接可能仍在。旧监视进程退出时不能清除新进程的快照。
+		c.mu.Lock()
+		if c.monitor == ctx {
+			c.monitor = nil
+			c.clearLocked()
+			s.hub.publish("sessionWatch", false)
+		}
+		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
@@ -129,7 +162,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "找不到内置的 Mutagen，无法读取同步会话。请检查 bothside 安装文件夹里是否有 mutagen.exe。")
 		return
 	}
-	list, err := s.sessionCache.get(r.Context())
+	list, err := s.sessionCache.List(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "读取同步会话失败："+err.Error())
 		return

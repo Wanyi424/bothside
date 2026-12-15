@@ -215,6 +215,34 @@ func TestGlobalEvents(t *testing.T) {
 	<-done
 }
 
+func TestHubKeepsOnlyReplayableEvents(t *testing.T) {
+	h := newHub()
+	first, second := h.subscribe(), h.subscribe()
+	h.publish("sessionWatch", true)
+	h.publish("ops", "list")
+	h.publish("sessionState", "old")
+	h.publish("overview", "current")
+	sent := h.take(first)
+	h.publish("sessionState", "new")
+	if string(sent["sessionState"]) != `"old"` || string(sent["overview"]) != `"current"` {
+		t.Fatal("后续更新改写了已经发出的快照")
+	}
+	for _, sub := range []*subscriber{first, second} {
+		if string(h.take(sub)["sessionState"]) != `"new"` {
+			t.Fatal("快慢不同的页面都应收到最新快照")
+		}
+		h.unsubscribe(sub)
+	}
+	if len(h.latest) != 2 {
+		t.Fatal("不应继续保留已经发出的会话和连接检测内容")
+	}
+	late := h.subscribe()
+	defer h.unsubscribe(late)
+	if got := h.take(late); len(got) != 2 || string(got["sessionWatch"]) != "true" || string(got["ops"]) != `"list"` {
+		t.Fatal("新页面应只收到需要重放的内容")
+	}
+}
+
 // streamRecorder 把响应直接写进管道，测试可以边写边读（不经过网络）。
 type streamRecorder struct {
 	header http.Header

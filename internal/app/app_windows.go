@@ -91,7 +91,7 @@ func Run(opts Options) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go srv.RunRemote(ctx)
-	go monitor(ctx, mut, store, logger)
+	go monitor(ctx, srv.SessionReader(), store, logger)
 
 	tray.Run(tray.Options{
 		OnReady: func() {
@@ -216,14 +216,18 @@ func buildServer(opts Options, store *config.Store, mut *mutagen.Client, sshClie
 	var sharesSvc *shares.Service
 	if mut != nil {
 		so.Sessions, so.Daemon = mut, mut
-		deps.Mutagen, wz.Daemon = mut, mut
+		wz.Daemon = mut
 		sharesSvc = &shares.Service{Store: store, Mutagen: mut, Folders: folders{ssh: sshClient}}
 		so.Shares = sharesSvc
 	}
 	if sshClient != nil {
 		so.MacFS, deps.SSH, wz.SSH = sshClient, sshClient, sshClient
 	}
-	so.Health = func(ctx context.Context, report health.Progress) health.Overview { return health.Check(ctx, deps, report) }
+	so.Health = func(ctx context.Context, lister server.SessionLister, report health.Progress) health.Overview {
+		d := deps
+		d.Mutagen = lister
+		return health.Check(ctx, d, report)
+	}
 	so.Ops = ops.NewManager(logger)
 	so.Wizard = wz
 

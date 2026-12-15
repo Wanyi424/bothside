@@ -10,17 +10,23 @@ function polled<T>(load: (fresh: boolean) => Promise<T>, intervalMs: number, onR
   let snap: Snapshot<T> = { data: null, error: '', loading: true }
   const subs = new Set<() => void>()
   let timer: number | undefined
+  let interval = intervalMs
+  let pendingFresh = false
   let version = 0
 
   const stop = () => {
     window.clearTimeout(timer)
+    timer = undefined
     version++
   }
   const active = () => document.visibilityState === 'visible' && subs.size > 0
+  const schedule = () => {
+    if (active()) timer = window.setTimeout(tick, snap.error ? intervalMs : interval)
+  }
   const update = (next: Snapshot<T>) => {
     stop()
     snap = next
-    if (active()) timer = window.setTimeout(tick, intervalMs)
+    schedule()
     subs.forEach((l) => l())
   }
   // 主动刷新和推送都优先于尚未返回的旧查询。
@@ -30,7 +36,13 @@ function polled<T>(load: (fresh: boolean) => Promise<T>, intervalMs: number, onR
   }
   const tick = async (fresh = false) => {
     stop()
-    if (!active()) return
+    // 直接打开连接页时，子组件可能先于数据订阅请求复查。留到首次可见读取时一起执行。
+    if (!active()) {
+      pendingFresh ||= fresh
+      return
+    }
+    fresh ||= pendingFresh
+    pendingFresh = false
     const request = version
     try {
       const data = await load(fresh)
@@ -47,14 +59,25 @@ function polled<T>(load: (fresh: boolean) => Promise<T>, intervalMs: number, onR
       if (subs.size === 0) stop()
     }
   }
-  const resume = () => void tick(true)
-  document.addEventListener('visibilitychange', resume)
-  window.addEventListener('online', resume)
+  document.addEventListener('visibilitychange', () => void tick())
+  window.addEventListener('online', () => void tick(true))
   return {
     use: () => useSyncExternalStore(subscribe, () => snap),
     clear: () => {
       stop()
+      interval = intervalMs
+      pendingFresh = false
       snap = { data: null, error: '', loading: true }
+    },
+    // 推送可用时降低核对频率。断开时立即补查，并恢复原来的轮询间隔。
+    setWatchInterval(ms = intervalMs) {
+      if (interval === ms) return
+      interval = ms
+      if (ms === intervalMs) void tick()
+      else if (timer !== undefined) {
+        window.clearTimeout(timer)
+        schedule()
+      }
     },
     reload: tick,
     push,
@@ -65,7 +88,7 @@ let files = new Map<string, FileEvent[]>()
 export const sessionsData = polled(api.sessions, 3000, ({ sessions }) => {
   files = recordTransfers(files, sessions)
 })
-export const overviewData = polled<Overview>(api.overview, 15000)
+export const overviewData = polled<Overview>(api.overview, 30000)
 export const settingsData = polled<Settings>(api.settings, 60000)
 
 export function clearData() {

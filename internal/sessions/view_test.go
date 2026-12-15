@@ -76,7 +76,7 @@ func TestManagedAndSides(t *testing.T) {
 	if view(s, testCfg).Managed {
 		t.Error("没有标签的会话应视为手动创建")
 	}
-	s.Labels = map[string]string{ManagedLabelKey: ManagedLabelValue}
+	s.Labels = map[string]string{mutagen.ManagedLabelKey: mutagen.ManagedLabelValue}
 	v := view(s, testCfg)
 	if !v.Managed || v.Alpha.Label != "Windows" || v.Beta.Label != "Mac" || v.Beta.Host != "mac-dev" {
 		t.Errorf("来源或两端识别错误：%+v", v)
@@ -208,7 +208,7 @@ func TestAdoptBlockReason(t *testing.T) {
 	}
 
 	managed := session("watching")
-	managed.Labels = map[string]string{ManagedLabelKey: ManagedLabelValue}
+	managed.Labels = map[string]string{mutagen.ManagedLabelKey: mutagen.ManagedLabelValue}
 	if v := view(managed, testCfg); v.Adoptable || v.AdoptBlock != "" {
 		t.Error("bothside 创建的会话不需要接管")
 	}

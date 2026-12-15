@@ -18,8 +18,14 @@ type DaemonControl interface {
 	DaemonStop(ctx context.Context) error
 }
 
-// 多个页面共享一次自动检测。过期后等待新结果，手动检测始终优先。
-const overviewCacheTTL = 30 * time.Second
+// 全部正常时减少双向 SSH 登录次数，异常时仍按原频率检查恢复情况。
+func overviewCacheTTL(v health.Overview) time.Duration {
+	if v.Devices.State == "ok" && v.WindowsToMac.State == "ok" && v.MacToWindows.State == "ok" &&
+		v.SyncService.State == "ok" && v.Shares != nil && v.Shares.Disconnected == 0 {
+		return 2 * time.Minute
+	}
+	return 30 * time.Second
+}
 
 type overviewCache struct {
 	auto       sync.Mutex
@@ -60,7 +66,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	c := &s.overview
 	// 已有手动检测结果时，直接返回，不等较早启动的自动检测。
 	c.mu.Lock()
-	if c.value.Checking || (r.URL.Query().Get("fresh") != "1" && time.Since(c.at) < overviewCacheTTL) {
+	if c.value.Checking || (r.URL.Query().Get("fresh") != "1" && time.Since(c.at) < overviewCacheTTL(c.value)) {
 		value := c.value
 		c.mu.Unlock()
 		writeJSON(w, http.StatusOK, value)
@@ -74,7 +80,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	for !c.value.Checking && c.at.Before(requested) {
 		generation := c.generation
 		c.mu.Unlock()
-		v := s.opts.Health(r.Context(), nil)
+		v := s.opts.Health(r.Context(), s.SessionReader(), nil)
 		if r.Context().Err() != nil {
 			return
 		}
@@ -118,7 +124,7 @@ func (s *Server) handleOverviewCheck(w http.ResponseWriter, r *http.Request) {
 			}
 			c.mu.Unlock()
 		}()
-		v = s.opts.Health(ctx, func(partial health.Overview, item health.Item) {
+		v = s.opts.Health(ctx, s.opts.Sessions, func(partial health.Overview, item health.Item) {
 			switch item.State {
 			case "ok":
 				op.FinishStep(ops.StepDone)

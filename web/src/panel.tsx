@@ -14,6 +14,11 @@ function usePanelData(session: SessionInfo, refresh: () => Promise<void>) {
   const overview = useOverview()
   const { ops } = useLive()
   const testing = !!overview.data?.checking || !!ops?.some((op) => op.kind === 'check' && op.status === 'running')
+  const disconnected = !!sessions.error || !!sessions.summary?.disconnected
+  useEffect(() => {
+    // 仅在进入异常状态时补查，避免每次传输进度变化都触发 SSH。
+    if (disconnected) void overviewData.reload(true)
+  }, [disconnected])
   return {
     session,
     refresh,

@@ -90,11 +90,11 @@ type Op struct {
 	finishedAt time.Time
 	err        string
 	steps      []Step
-	lines      []Line
+	lines      []Line // 写满后循环使用，序号 n 对应下标 (n-1)%maxLines
 	lastSeq    int
 	dropped    int
 	result     any
-	changed    chan struct{} // 每次有变化时关闭并换一个新的，用来通知等待的页面
+	changed    chan struct{} // 读取快照时按需创建，下次有变化时关闭
 }
 
 // ID 返回操作的编号。
@@ -137,7 +137,7 @@ func (o *Op) FinishStep(status string) {
 // Log 记一行内容。
 func (o *Op) Log(kind Kind, text string) {
 	o.mu.Lock()
-	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimRight(text, "\n"), "\n") {
 		o.appendLine(kind, clip(strings.TrimRight(line, "\r")), time.Now())
 	}
 	o.notifyLocked()
@@ -185,16 +185,16 @@ func (o *Op) Snapshot(after int) (Snapshot, <-chan struct{}) {
 		Dropped: o.dropped,
 		Result:  o.result,
 	}
-	first := o.lastSeq - len(o.lines) + 1 // lines[0] 的 Seq
-	start := after - first + 1
-	if start < 0 {
-		start = 0
+	// 跳过已丢弃和已接收的行。跨过缓冲区末尾时，剩余的行在开头。
+	skip := max(after, o.dropped)
+	s.Lines = make([]Line, max(0, o.lastSeq-skip))
+	if len(s.Lines) > 0 {
+		start := skip % maxLines
+		n := copy(s.Lines, o.lines[start:])
+		copy(s.Lines[n:], o.lines[:start])
 	}
-	if start < len(o.lines) {
-		s.Lines = append([]Line(nil), o.lines[start:]...)
-	}
-	if s.Lines == nil {
-		s.Lines = []Line{}
+	if o.changed == nil {
+		o.changed = make(chan struct{})
 	}
 	return s, o.changed
 }
@@ -213,12 +213,13 @@ func (o *Op) summaryLocked() Summary {
 
 func (o *Op) appendLine(kind Kind, text string, at time.Time) {
 	o.lastSeq++
-	o.lines = append(o.lines, Line{Seq: o.lastSeq, Time: at, Kind: kind, Text: text})
-	if len(o.lines) > maxLines {
-		n := len(o.lines) - maxLines
-		o.lines = append(o.lines[:0:0], o.lines[n:]...)
-		o.dropped += n
+	line := Line{Seq: o.lastSeq, Time: at, Kind: kind, Text: text}
+	if len(o.lines) < maxLines {
+		o.lines = append(o.lines, line)
+		return
 	}
+	o.lines[o.dropped%maxLines] = line
+	o.dropped++
 }
 
 func (o *Op) finishRunningStep(status string, at time.Time) {
@@ -229,8 +230,11 @@ func (o *Op) finishRunningStep(status string, at time.Time) {
 }
 
 func (o *Op) notifyLocked() {
-	close(o.changed)
-	o.changed = make(chan struct{})
+	// 两次读取之间无论写入多少行，都只需唤醒一次等待中的页面。
+	if o.changed != nil {
+		close(o.changed)
+		o.changed = nil
+	}
 }
 
 func (o *Op) finish(result any, err error, ctxErr error) {
@@ -297,7 +301,6 @@ func (m *Manager) Start(kind, title string, timeout time.Duration, fn Func) *Op 
 		done:      make(chan struct{}),
 		status:    Running,
 		startedAt: time.Now(),
-		changed:   make(chan struct{}),
 	}
 	m.ops = append(m.ops, op)
 	m.trimLocked()
@@ -404,19 +407,21 @@ func (m *Manager) trimLocked() {
 		}
 		kept = append(kept, op)
 	}
+	clear(m.ops[len(kept):])
 	m.ops = kept
 }
 
 // logFinished 把操作的结果写进日志文件；失败时附上完整过程，便于事后排查。
 func (m *Manager) logFinished(op *Op) {
-	snap, _ := op.Snapshot(0)
-	dur := snap.FinishedAt.Sub(snap.StartedAt).Round(100 * time.Millisecond)
-	switch snap.Status {
+	summary := op.Summary()
+	dur := summary.FinishedAt.Sub(summary.StartedAt).Round(100 * time.Millisecond)
+	switch summary.Status {
 	case Succeeded:
-		m.Logger.Info("操作完成", "操作", snap.Title, "用时", dur.String())
+		m.Logger.Info("操作完成", "操作", summary.Title, "用时", dur.String())
 	case Canceled:
-		m.Logger.Info("操作已取消", "操作", snap.Title, "用时", dur.String())
+		m.Logger.Info("操作已取消", "操作", summary.Title, "用时", dur.String())
 	default:
+		snap, _ := op.Snapshot(0)
 		var b strings.Builder
 		for _, l := range snap.Lines {
 			fmt.Fprintf(&b, "\n  %s [%s] %s", l.Time.Format("15:04:05.000"), l.Kind, l.Text)

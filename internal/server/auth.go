@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -38,7 +39,10 @@ func (st *sessionStore) create() string {
 	_, _ = rand.Read(b)
 	token := hex.EncodeToString(b)
 	st.mu.Lock()
-	st.tokens[token] = time.Now().Add(sessionTTL)
+	now := time.Now()
+	// 不再访问的浏览器不会触发 valid，借新登录清掉已过期的凭证。
+	maps.DeleteFunc(st.tokens, func(_ string, expires time.Time) bool { return now.After(expires) })
+	st.tokens[token] = now.Add(sessionTTL)
 	st.mu.Unlock()
 	return token
 }

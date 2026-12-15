@@ -10,12 +10,6 @@ import (
 	"bothside/internal/remote"
 )
 
-// bothside 创建的会话带有这个标签，用来和手动创建的会话区分。
-const (
-	ManagedLabelKey   = "managed-by"
-	ManagedLabelValue = "bothside"
-)
-
 // View 是一个会话在控制面板上的样子。
 type View struct {
 	ID        string `json:"id"`
@@ -143,10 +137,12 @@ func vcsPointer(ignore bool) *bool {
 
 func view(s mutagen.Session, cfg config.Config) View {
 	alpha, beta := side(s.Alpha), side(s.Beta)
+	problems := len(s.Alpha.ScanProblems) + len(s.Alpha.TransitionProblems) +
+		len(s.Beta.ScanProblems) + len(s.Beta.TransitionProblems)
 	v := View{
 		ID:                s.Identifier,
 		Name:              s.Name,
-		Managed:           s.Labels[ManagedLabelKey] == ManagedLabelValue,
+		Managed:           s.Managed(),
 		CreatedAt:         s.CreationTime,
 		Mode:              s.Mode,
 		ModeText:          modeText(s.Mode, alpha.Label, beta.Label),
@@ -155,9 +151,9 @@ func view(s mutagen.Session, cfg config.Config) View {
 		LastError:         s.LastError,
 		Alpha:             alpha,
 		Beta:              beta,
-		Conflicts:         []ConflictView{},
+		Conflicts:         make([]ConflictView, 0, len(s.Conflicts)),
 		ExcludedConflicts: s.ExcludedConflicts,
-		Problems:          []ProblemView{},
+		Problems:          make([]ProblemView, 0, problems),
 		Ignores:           append([]string{}, s.Ignore.Paths...),
 		IgnoreVCS:         s.Ignore.VCS != nil && *s.Ignore.VCS,
 		IgnoreVCSText:     ignoreVCSText(s.Ignore.VCS),
@@ -169,7 +165,7 @@ func view(s mutagen.Session, cfg config.Config) View {
 	}
 
 	for _, c := range s.Conflicts {
-		cv := ConflictView{Path: displayPath(c.Root), Changes: []ChangeView{}}
+		cv := ConflictView{Path: displayPath(c.Root), Changes: make([]ChangeView, 0, len(c.AlphaChanges)+len(c.BetaChanges))}
 		for _, ch := range c.AlphaChanges {
 			cv.Changes = append(cv.Changes, ChangeView{Side: alpha.Label, Path: displayPath(ch.Path), Text: describeChange(ch)})
 		}

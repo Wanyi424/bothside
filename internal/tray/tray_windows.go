@@ -43,6 +43,12 @@ Windows 的 SSH 服务不会停止，Mac 仍然可以登录这台电脑。
 确定要退出吗？`
 
 var (
+	icons = [...][]byte{
+		Normal:  icon.ICO(icon.Normal),
+		Warning: icon.ICO(icon.Warning),
+		Stopped: icon.ICO(icon.Stopped),
+		Idle:    icon.ICO(icon.Idle),
+	}
 	mu         sync.Mutex
 	statusItem *systray.MenuItem
 	current    = struct {
@@ -60,23 +66,22 @@ func Run(opts Options) {
 func SetStatus(level Level, text string) {
 	mu.Lock()
 	defer mu.Unlock()
+	iconChanged, textChanged := level != current.level, text != current.text
 	current.level, current.text = level, text
 	if statusItem != nil {
-		apply()
+		apply(iconChanged, textChanged)
 	}
 }
 
-// apply 把 current 显示到托盘上，调用前要持有 mu。
-func apply() {
-	colors := map[Level][]byte{
-		Normal:  icon.ICO(icon.Normal),
-		Warning: icon.ICO(icon.Warning),
-		Stopped: icon.ICO(icon.Stopped),
-		Idle:    icon.ICO(icon.Idle),
+// apply 仅更新变化的部分，首次显示时两项都要设置。调用前要持有 mu。
+func apply(iconChanged, textChanged bool) {
+	if iconChanged {
+		systray.SetIcon(icons[current.level])
 	}
-	systray.SetIcon(colors[current.level])
-	systray.SetTooltip("bothside：" + current.text)
-	statusItem.SetTitle(current.text)
+	if textChanged {
+		systray.SetTooltip("bothside：" + current.text)
+		statusItem.SetTitle(current.text)
+	}
 }
 
 func onReady(opts Options) {
@@ -90,7 +95,7 @@ func onReady(opts Options) {
 
 	mu.Lock()
 	statusItem = status
-	apply()
+	apply(true, true)
 	mu.Unlock()
 
 	go func() {

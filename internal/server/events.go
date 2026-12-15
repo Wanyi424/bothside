@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -12,7 +13,7 @@ import (
 //   - GET /api/events：操作列表、向导状态、连接检测和共享目录；
 //   - GET /api/ops/{id}/events：某个操作的实时过程。
 
-// hub 保存每类推送的最新内容，并通知正在连接的页面。只推送"最新状态"，
+// hub 保存新页面需要的初始内容，并通知正在连接的页面。只推送"最新状态"，
 // 页面来不及接收的中间状态直接被新状态取代，发布方永远不会被慢的页面卡住。
 type hub struct {
 	mu     sync.Mutex
@@ -21,8 +22,8 @@ type hub struct {
 }
 
 type subscriber struct {
-	notify chan struct{}
-	dirty  map[string]bool // 有新内容、还没发出的类型
+	notify  chan struct{}
+	pending map[string][]byte // 各页面共享同一份 JSON，只保留每类还没发出的最新内容
 }
 
 func newHub() *hub {
@@ -37,9 +38,12 @@ func (h *hub) publish(kind string, v any) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.latest[kind] = data
+	// 页面在首次加载和重连时主动读取这两项，发送后无需继续保存相应的 JSON。
+	if kind != "sessionState" && kind != "overview" {
+		h.latest[kind] = data
+	}
 	for s := range h.subs {
-		s.dirty[kind] = true
+		s.pending[kind] = data
 		select {
 		case s.notify <- struct{}{}:
 		default:
@@ -51,14 +55,7 @@ func (h *hub) publish(kind string, v any) {
 func (h *hub) subscribe() *subscriber {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := &subscriber{notify: make(chan struct{}, 1), dirty: map[string]bool{}}
-	for kind := range h.latest {
-		// 这两项由页面在首次加载和重连时主动读取，避免重放上次连接的旧数据。
-		if kind == "sessionState" || kind == "overview" {
-			continue
-		}
-		s.dirty[kind] = true
-	}
+	s := &subscriber{notify: make(chan struct{}, 1), pending: maps.Clone(h.latest)}
 	s.notify <- struct{}{}
 	h.subs[s] = struct{}{}
 	return s
@@ -74,11 +71,8 @@ func (h *hub) unsubscribe(s *subscriber) {
 func (h *hub) take(s *subscriber) map[string][]byte {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	out := map[string][]byte{}
-	for kind := range s.dirty {
-		out[kind] = h.latest[kind]
-	}
-	clear(s.dirty)
+	out := s.pending
+	s.pending = make(map[string][]byte)
 	return out
 }
 
@@ -104,7 +98,14 @@ func (s *sseWriter) send(event, id string, data []byte) error {
 			return err
 		}
 	}
-	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", event, data); err != nil {
+	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: ", event); err != nil {
+		return err
+	}
+	// 直接写入现成的 JSON，避免格式化时再复制整份终端日志。
+	if _, err := s.w.Write(data); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprint(s.w, "\n\n"); err != nil {
 		return err
 	}
 	return s.rc.Flush()

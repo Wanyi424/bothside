@@ -1,6 +1,11 @@
 package mutagen
 
-import "testing"
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+)
 
 // 示例数据按 Mutagen 0.18.1 的输出格式编写：第一个会话对应作者电脑上实际看到的输出，
 // 第二个会话包含冲突和错误。
@@ -64,5 +69,29 @@ func TestParseEmptyList(t *testing.T) {
 func TestParseRejectsGarbage(t *testing.T) {
 	if _, err := parseList([]byte("Started Mutagen daemon\n[]")); err == nil {
 		t.Error("非 JSON 输出应报错")
+	}
+}
+
+func TestStreamKeepsAdoptionChecksForManualSessions(t *testing.T) {
+	decoder := json.NewDecoder(strings.NewReader(`[
+		{"identifier":"manual","labels":{"managed-by":"other"},"ignore":{"syntax":"docker"},"beta":{"watch":{"mode":"custom"}}},
+		{"identifier":"ours","labels":{"managed-by":"bothside"},"status":"watching","probeMode":"assume"}
+	]
+	[{"identifier":"manual","status":"paused","paused":true}]`))
+	var first, second []Session
+	if err := decoder.Decode(&first); err != nil {
+		t.Fatal(err)
+	}
+	if err := decoder.Decode(&second); err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 2 || first[0].Managed() || !slices.Equal(first[0].UnsupportedSettings, []string{"beta.watch.mode", "ignore.syntax"}) {
+		t.Fatalf("手动会话仍须检查所有接管限制：%+v", first)
+	}
+	if !first[1].Managed() || first[1].Status != "watching" || len(first[1].UnsupportedSettings) != 0 {
+		t.Errorf("已管理会话不再需要接管检查：%+v", first[1])
+	}
+	if len(second) != 1 || !second[0].Paused || len(second[0].UnsupportedSettings) != 0 {
+		t.Errorf("连续推送的数据应相互独立：%+v", second)
 	}
 }

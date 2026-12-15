@@ -1,5 +1,13 @@
 package mutagen
 
+import "encoding/json"
+
+// bothside 创建的会话带有这个标签，用来和手动创建的会话区分。
+const (
+	ManagedLabelKey   = "managed-by"
+	ManagedLabelValue = "bothside"
+)
+
 // 以下结构对应 `mutagen sync list --template "{{ json . }}"` 的输出，
 // 字段名取自 Mutagen 0.18.1 源码 pkg/api/models/synchronization。只保留 bothside 用到的字段。
 
@@ -24,8 +32,29 @@ type Session struct {
 	Conflicts         []Conflict `json:"conflicts"`
 	ExcludedConflicts uint64     `json:"excludedConflicts"`
 
-	// UnsupportedSettings 列出这个会话里 bothside 无法原样重建的设置，不来自 Mutagen 的输出。
+	// UnsupportedSettings 列出手动会话中接管时无法原样重建的设置。
 	UnsupportedSettings []string `json:"-"`
+}
+
+func (s *Session) Managed() bool {
+	return s.Labels[ManagedLabelKey] == ManagedLabelValue
+}
+
+// UnmarshalJSON 直接解码单个会话。只有手动会话需要额外检查未知设置，
+// 避免为已管理的会话再构造一整份包含冲突、文件和进度的通用对象。
+func (s *Session) UnmarshalJSON(data []byte) error {
+	type fields Session
+	if err := json.Unmarshal(data, (*fields)(s)); err != nil {
+		return err
+	}
+	s.UnsupportedSettings = nil
+	if !s.Managed() {
+		var raw map[string]any
+		if err := json.Unmarshal(data, &raw); err == nil {
+			s.UnsupportedSettings = unsupportedSettings(raw)
+		}
+	}
+	return nil
 }
 
 // Ignore 是会话的忽略设置。

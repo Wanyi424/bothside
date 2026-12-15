@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"go.yaml.in/yaml/v3"
@@ -109,13 +110,7 @@ func (c *Config) PutShare(share Share) {
 
 // RemoveShare 按名称删除共享目录，不存在时什么都不做。
 func (c *Config) RemoveShare(name string) {
-	kept := c.Shares[:0]
-	for _, s := range c.Shares {
-		if s.Name != name {
-			kept = append(kept, s)
-		}
-	}
-	c.Shares = kept
+	c.Shares = slices.DeleteFunc(c.Shares, func(s Share) bool { return s.Name == name })
 }
 
 // Default 返回第一次使用时的配置。

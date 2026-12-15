@@ -89,23 +89,26 @@ func NewLineWriter(emit func(string), decode func([]byte) string) *LineWriter {
 
 func (w *LineWriter) Write(p []byte) (int, error) {
 	w.buf = append(w.buf, p...)
+	rest := w.buf
 	for {
-		i := indexLineEnd(w.buf)
+		i := indexLineEnd(rest)
 		if i < 0 {
 			break
 		}
-		w.send(w.buf[:i])
+		w.send(rest[:i])
 		// "\r\n" 算一个换行。
-		if w.buf[i] == '\r' && i+1 < len(w.buf) && w.buf[i+1] == '\n' {
+		if rest[i] == '\r' && i+1 < len(rest) && rest[i+1] == '\n' {
 			i++
 		}
-		w.buf = w.buf[i+1:]
+		rest = rest[i+1:]
 	}
 	// 一直没有换行的超长输出，先交出一部分，避免无限占用内存。
-	if len(w.buf) > 64*1024 {
-		w.send(w.buf)
-		w.buf = w.buf[:0]
+	if len(rest) > 64*1024 {
+		w.send(rest)
+		rest = nil
 	}
+	// 只留下尚未结束的一行，下次写入复用原来的空间。
+	w.buf = append(w.buf[:0], rest...)
 	return len(p), nil
 }
 

@@ -95,7 +95,7 @@ func (s *Server) handleUpdateIgnores(w http.ResponseWriter, r *http.Request) {
 // sessionName 返回会话的名称，用于操作标题；找不到时返回编号。
 func (s *Server) sessionName(id string) string {
 	if s.sessionCache != nil {
-		if list, err := s.sessionCache.get(context.Background()); err == nil {
+		if list, err := s.sessionCache.List(context.Background()); err == nil {
 			for _, sess := range list {
 				if sess.Identifier == id && sess.Name != "" {
 					return sess.Name
