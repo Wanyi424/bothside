@@ -6,40 +6,47 @@ import { Button, Dialog } from '../ui/controls'
 import { glide } from './art'
 import { useStored } from '../hooks'
 import { displayName, shareIdentity } from '../status'
+import { useT } from '../i18n'
+import { common } from '../i18n/common'
+import { activity } from '../i18n/activity'
 
 export const categories = {
   design: {
-    label: '设计',
     hue: 'lime',
     match: /(?:^|[^a-z])(designs?|figma|sketch|artwork|assets|illustrations?)(?:[^a-z]|$)|设计|插画|素材/i,
   },
   docs: {
-    label: '文档',
     hue: 'tangerine',
     match: /(?:^|[^a-z])(docs?|documents?|books?|notes?|writing|wiki|papers?)(?:[^a-z]|$)|文档|文稿|资料|笔记|书稿/i,
   },
   code: {
-    label: '代码',
     hue: 'lilac',
     match:
       /(?:^|[^a-z])(codes?|programming|dev|src|git|github|repos?|source|scripts?)(?:[^a-z]|$)|代码|开发|源码|脚本/i,
   },
   photo: {
-    label: '影像',
     hue: 'sea',
     match:
       /(?:^|[^a-z])(photos?|pictures?|images?|gallery|videos?|camera|dcim|shots?|films?)(?:[^a-z]|$)|照片|摄影|相册|图片|胶片|视频|影像/i,
   },
   archive: {
-    label: '归档',
     hue: 'honey',
     match: /(?:^|[^a-z])(archives?|backups?|zips?|back-up)(?:[^a-z]|$)|备份|归档|存档|档案|压缩/i,
   },
-  folder: { label: '文件夹', hue: 'plain', match: /$^/ },
+  folder: { hue: 'plain', match: /$^/ },
 }
 export type Category = keyof typeof categories
 type Choice = Category | 'auto'
 const keys = Object.keys(categories) as Category[]
+const names: Record<Category, keyof typeof activity> = {
+  design: 'catDesign',
+  docs: 'catDocs',
+  code: 'catCode',
+  photo: 'catPhoto',
+  archive: 'catArchive',
+  folder: 'catFolder',
+}
+
 
 // 只用应用可提供的名称与路径做建议。路径从末级向上找，名称和末级目录优先。
 export function infer(v: SessionView): Category {
@@ -206,12 +213,14 @@ export function Emblem({ type }: { type: Category }) {
 }
 
 export function Cover({ v }: { v: SessionView }) {
+  const t = useT()
   const { kind } = useMarks()
   const type = kind(v)
+  const label = t(activity, names[type])
   return (
-    <div className={'print-stage motif-' + type} title={categories[type].label}>
+    <div className={'print-stage motif-' + type} title={label}>
       <Emblem type={type} />
-      <span className="sr-only">{categories[type].label}</span>
+      <span className="sr-only">{label}</span>
     </div>
   )
 }
@@ -226,17 +235,18 @@ function Chooser({
   close: () => void
   save: (t: Choice) => void
 }) {
+  const t = useT()
   const [value, set] = useState<Choice>(current)
   const predicted = infer(v)
   const kind = value === 'auto' ? predicted : value
   const { hue } = categories[kind]
   return (
-    <Dialog title="目录标识" className="mark-dialog" onClose={close}>
+    <Dialog title={t(activity, 'folderMark')} className="mark-dialog" onClose={close}>
       <div className="dialog-body">
         <div className={'preview-print ' + hue}>
           <div>
             <b className="ellipsis">{displayName(v)}</b>
-            <span>{categories[kind].label}</span>
+            <span>{t(activity, names[kind])}</span>
           </div>
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
@@ -251,10 +261,11 @@ function Chooser({
             </motion.div>
           </AnimatePresence>
         </div>
-        <div className="mark-options" role="group" aria-label="选择目录用途">
+        <div className="mark-options" role="group" aria-label={t(activity, 'chooseFolderPurpose')}>
           <button type="button" className="auto-mark" aria-pressed={value === 'auto'} onClick={() => set('auto')}>
             <WandSparkles size={16} />
-            按名称和路径匹配<span>{categories[predicted].label}</span>
+            {t(activity, 'matchByName')}
+            <span>{t(activity, names[predicted])}</span>
             {value === 'auto' && <Check size={16} />}
           </button>
           {keys.map((k) => (
@@ -268,17 +279,17 @@ function Chooser({
               <span className="mark-swatch">
                 <Emblem type={k} />
               </span>
-              {categories[k].label}
+              {t(activity, names[k])}
             </button>
           ))}
         </div>
       </div>
       <div className="dialog-foot">
         <Button kind="ghost" onClick={close}>
-          取消
+          {t(common, 'cancel')}
         </Button>
         <Button kind="primary" disabled={current === value} onClick={() => save(value)}>
-          应用
+          {t(activity, 'apply')}
         </Button>
       </div>
     </Dialog>

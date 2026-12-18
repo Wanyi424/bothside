@@ -3,13 +3,13 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"bothside/internal/config"
 	"bothside/internal/elevated"
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/wizard"
 )
@@ -83,7 +83,7 @@ func (s *Server) handleSetPort(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if err := s.opts.Store.Update(func(c *config.Config) { c.Panel.Port = req.Port }); err != nil {
+	if err := s.opts.Store.UpdateWithLang(i18n.From(r.Context()), func(c *config.Config) { c.Panel.Port = req.Port }); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -99,14 +99,14 @@ func (s *Server) handleSetAutostart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.opts.System == nil {
-		writeError(w, http.StatusServiceUnavailable, "当前系统不支持")
+		writeErr(w, r, http.StatusServiceUnavailable, "当前系统不支持", "Not supported on this system")
 		return
 	}
 	if err := s.opts.System.SetAutostart(req.Enabled); err != nil {
-		writeError(w, http.StatusInternalServerError, "设置开机自启失败："+err.Error())
+		writeError(w, http.StatusInternalServerError, i18n.T(r.Context(), "设置开机自启失败：", "Could not change the startup setting: ")+err.Error())
 		return
 	}
-	if err := s.opts.Store.Update(func(c *config.Config) { c.Autostart = req.Enabled }); err != nil {
+	if err := s.opts.Store.UpdateWithLang(i18n.From(r.Context()), func(c *config.Config) { c.Autostart = req.Enabled }); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -123,30 +123,30 @@ func (s *Server) handleSetDefaultShell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Shell != "cmd" && req.Shell != "powershell" {
-		writeError(w, http.StatusBadRequest, "只能选择 CMD 或 PowerShell")
+		writeErr(w, r, http.StatusBadRequest, "只能选择 CMD 或 PowerShell", "Choose CMD or PowerShell")
 		return
 	}
 	if isRemote(r) {
-		writeError(w, http.StatusForbidden, "这项设置会在 Windows 上弹出管理员确认框，请在 Windows 本机上打开控制面板操作")
+		writeErr(w, r, http.StatusForbidden, "这项设置会在 Windows 上弹出管理员确认框，请在 Windows 本机上打开控制面板操作", "Change this setting on the Windows PC running bothside to approve the administrator prompt.")
 		return
 	}
 	if s.opts.System == nil {
-		writeError(w, http.StatusServiceUnavailable, "当前系统不支持")
+		writeErr(w, r, http.StatusServiceUnavailable, "当前系统不支持", "Not supported on this system")
 		return
 	}
 	shellName := map[string]string{"cmd": "CMD", "powershell": "PowerShell"}[req.Shell]
-	s.startOp(w, "settings", "Mac 登录后使用 "+shellName, 5*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
-		op.Step("等待你在 Windows 上点「是」（管理员确认）")
-		result, err := s.opts.System.Elevate(ctx, elevated.Task{DefaultShell: req.Shell})
+	s.startOp(w, r, "settings", "Mac 登录后使用 "+shellName, "Use "+shellName+" for SSH sessions from the Mac", 5*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
+		op.Step(i18n.T(ctx, "等待你在 Windows 上点「是」（管理员确认）", "Waiting for administrator approval on Windows"))
+		result, err := s.opts.System.Elevate(ctx, elevated.Task{DefaultShell: req.Shell, Lang: i18n.From(r.Context())})
 		if err != nil {
 			return nil, err
 		}
 		if failed := result.Failed(); len(failed) > 0 {
 			var msgs []string
 			for _, f := range failed {
-				msgs = append(msgs, fmt.Sprintf("%s：%s", f.Name, f.Message))
+				msgs = append(msgs, i18n.F(ctx, "%s：%s", "%s: %s", f.Name, f.Message))
 			}
-			return nil, errors.New(strings.Join(msgs, "；"))
+			return nil, errors.New(strings.Join(msgs, i18n.T(ctx, "；", "; ")))
 		}
 		return nil, nil
 	})
@@ -154,11 +154,11 @@ func (s *Server) handleSetDefaultShell(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleOpenLogs(w http.ResponseWriter, r *http.Request) {
 	if isRemote(r) {
-		writeError(w, http.StatusForbidden, "日志文件夹只能在 Windows 本机上打开，位置是："+s.opts.LogDir)
+		writeError(w, http.StatusForbidden, i18n.T(r.Context(), "日志文件夹只能在 Windows 本机上打开，位置是：", "Open the log folder on the Windows PC running bothside. The path is ")+s.opts.LogDir)
 		return
 	}
 	if s.opts.System == nil {
-		writeError(w, http.StatusServiceUnavailable, "当前系统不支持")
+		writeErr(w, r, http.StatusServiceUnavailable, "当前系统不支持", "Not supported on this system")
 		return
 	}
 	if err := s.opts.System.OpenFolder(s.opts.LogDir); err != nil {

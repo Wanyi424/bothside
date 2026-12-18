@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/proc"
 )
@@ -75,9 +76,9 @@ func (c *Client) List(ctx context.Context) ([]Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := parseList(out)
+	list, err := parseList(out, i18n.From(ctx))
 	if err == nil && ops.Enabled(ctx) {
-		ops.Info(ctx, fmt.Sprintf("同步服务正在运行，共 %d 个同步会话", len(list)))
+		ops.Info(ctx, i18n.P(ctx, int64(len(list)), "同步服务正在运行，共 %d 个同步会话", "The sync service is running with %d sync session", "The sync service is running with %d sync sessions"))
 	}
 	return list, err
 }
@@ -206,7 +207,7 @@ func (c *Client) exec(ctx context.Context, allowAutostart, quiet bool, args ...s
 		if detail == "" {
 			detail = strings.TrimSpace(stdout.String())
 		}
-		return nil, classify(fmt.Errorf("mutagen %s 失败：%w：%s", strings.Join(args, " "), err, detail), detail)
+		return nil, classify(fmt.Errorf(i18n.From(ctx).T("mutagen %s 失败：%w：%s", "mutagen %s failed: %w: %s"), strings.Join(args, " "), err, detail), detail)
 	}
 	return stdout.Bytes(), nil
 }
@@ -225,10 +226,10 @@ func classify(err error, detail string) error {
 	}
 }
 
-func parseList(data []byte) ([]Session, error) {
+func parseList(data []byte, lang i18n.Lang) ([]Session, error) {
 	var list []Session
 	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, fmt.Errorf("无法解析 Mutagen 的输出：%w", err)
+		return nil, fmt.Errorf(lang.T("无法解析 Mutagen 的输出：%w", "Could not parse Mutagen's output: %w"), err)
 	}
 	return list, nil
 }

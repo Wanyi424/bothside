@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"bothside/internal/i18n"
 )
 
 type requestInfoKey struct{}
@@ -33,17 +35,19 @@ func (s *Server) guard(remote bool, next http.Handler) http.Handler {
 		// 不允许其他网站把控制面板嵌进自己的页面，防止诱导用户点击。
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		// 页面用 Cookie 告诉后台自己选的语言，之后的接口都按这个语言给出说明。
+		r = r.WithContext(i18n.With(r.Context(), i18n.FromRequest(r)))
 
 		if !s.hostAllowed(remote, r.Host) {
-			writeError(w, http.StatusForbidden, "不允许通过这个地址访问控制面板")
+			writeErr(w, r, http.StatusForbidden, "不允许通过这个地址访问控制面板", "The control panel cannot be opened at this address")
 			return
 		}
 		if changesState(r.Method) && !fromPanel(r) {
-			writeError(w, http.StatusForbidden, "请求来源不正确")
+			writeErr(w, r, http.StatusForbidden, "请求来源不正确", "This request did not come from the control panel")
 			return
 		}
 		if remote && strings.HasPrefix(r.URL.Path, "/api/") && !publicAPI[r.URL.Path] && !s.loggedIn(r) {
-			writeError(w, http.StatusUnauthorized, "请先登录")
+			writeErr(w, r, http.StatusUnauthorized, "请先登录", "Please sign in first")
 			return
 		}
 		ctx := context.WithValue(r.Context(), requestInfoKey{}, requestInfo{remote: remote})
@@ -55,7 +59,7 @@ func (s *Server) guard(remote bool, next http.Handler) http.Handler {
 func localOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if isRemote(r) {
-			writeError(w, http.StatusForbidden, "请在运行 bothside 的 Windows 本机上操作")
+			writeErr(w, r, http.StatusForbidden, "请在运行 bothside 的 Windows 本机上操作", "Use the Windows PC running bothside to make this change.")
 			return
 		}
 		next(w, r)

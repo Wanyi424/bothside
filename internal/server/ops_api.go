@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 )
 
@@ -19,8 +20,10 @@ func (s *Server) routeOps(mux *http.ServeMux) {
 
 // startOp 在后台开始一个操作，立即返回操作编号；页面再通过 /api/ops/{id}/events 看过程。
 // 操作不跟随浏览器请求取消：Mutagen 执行到一半被打断，可能留下不完整的状态。
-func (s *Server) startOp(w http.ResponseWriter, kind, title string, timeout time.Duration, fn ops.Func) {
-	op := s.opts.Ops.Start(kind, title, timeout, func(ctx context.Context, op *ops.Op) (any, error) {
+// title 是中文标题；lang 不为空时用 titleEn。操作里的说明文字用页面所选的语言。
+func (s *Server) startOp(w http.ResponseWriter, r *http.Request, kind, title, titleEn string, timeout time.Duration, fn ops.Func) {
+	lang := i18n.From(r.Context())
+	op := s.opts.Ops.StartIn(r.Context(), kind, lang.T(title, titleEn), timeout, func(ctx context.Context, op *ops.Op) (any, error) {
 		result, err := fn(ctx, op)
 		if kind != "check" {
 			s.InvalidateSessions()
@@ -41,7 +44,7 @@ func (s *Server) handleListOps(w http.ResponseWriter, r *http.Request) {
 func (s *Server) findOp(w http.ResponseWriter, r *http.Request) *ops.Op {
 	op, ok := s.opts.Ops.Get(r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "找不到这个操作，可能 bothside 重启过，或者它已经太久了")
+		writeErr(w, r, http.StatusNotFound, "找不到这个操作，可能 bothside 重启过，或者它已经太久了", "This activity is no longer available. It may have expired or bothside may have restarted.")
 		return nil
 	}
 	return op

@@ -3,12 +3,14 @@ package remote
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
 	"strings"
 
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/proc"
 	"bothside/internal/sshconf"
 )
@@ -25,7 +27,7 @@ func ValidUser(name string) bool { return userPattern.MatchString(name) }
 func DockerHosts(ctx context.Context) ([]config.Device, error) {
 	exe, err := exec.LookPath("docker")
 	if err != nil {
-		return nil, fmt.Errorf("找不到 Docker 客户端")
+		return nil, errors.New(i18n.T(ctx, "找不到 Docker 客户端", "The Docker client could not be found."))
 	}
 	var out, stderr bytes.Buffer
 	cmd := proc.Command(ctx, exe, "ps", "--format", "{{.Names}}\t{{.Image}}")
@@ -33,7 +35,7 @@ func DockerHosts(ctx context.Context) ([]config.Device, error) {
 	cmd.Stderr = &stderr
 	cmd.QuietStdout = true
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("请确认 Docker 已启动：%s", strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("%s", i18n.F(ctx, "请确认 Docker 已启动：%s", "Make sure Docker is running: %s", strings.TrimSpace(stderr.String())))
 	}
 	var list []config.Device
 	for _, line := range strings.Split(out.String(), "\n") {

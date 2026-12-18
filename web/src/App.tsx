@@ -1,7 +1,7 @@
 import { MotionConfig } from 'motion/react'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { api, errorText, EXIT_EVENT, UNAUTHORIZED_EVENT, type SessionInfo } from './api'
-import { connectLive, disconnectLive } from './live'
+import { connectLive, disconnectLive, reconnectLive } from './live'
 import { Login } from './pages/Login'
 
 import { Desk } from './pages/Desk'
@@ -13,10 +13,14 @@ import { goTo, useRoute } from './route'
 import { DataProvider, PanelProvider, useUI } from './panel'
 import { Button } from './ui/controls'
 import { PageScrollbar } from './ui/PageScrollbar'
+import { useLocale, useT } from './i18n'
+import { common } from './i18n/common'
 
 const Setup = lazy(() => import('./pages/Setup').then((m) => ({ default: m.Setup })))
 
 export default function App() {
+  const t = useT()
+  const locale = useLocale()
   const [afterExit, setExit] = useState<boolean | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [error, setError] = useState('')
@@ -46,6 +50,8 @@ export default function App() {
     connectLive()
     return disconnectLive
   }, [authed])
+  // 切换语言时重订阅，连接建立后会刷新当前页面的数据。
+  useEffect(reconnectLive, [locale])
 
   return (
     <MotionConfig reducedMotion="user">
@@ -57,7 +63,7 @@ export default function App() {
               <>
                 <p role="alert">{error}</p>
                 <Button kind="primary" onClick={refresh}>
-                  重试
+                  {t(common, 'retry')}
                 </Button>
               </>
             )}
@@ -65,9 +71,9 @@ export default function App() {
         ) : afterExit !== null ? (
           <div className="splash">
             <Wordmark />
-            <h2>面板已退出</h2>
+            <h2>{t(common, 'panelExited')}</h2>
             <p className="muted">
-              {afterExit ? '后台同步设置已保留' : '已请求停止同步服务'}，请启动 bothside 重新打开面板。
+              {t(common, afterExit ? 'keepRunning' : 'stopRequested') + t(common, 'restartPanel')}
             </p>
           </div>
         ) : !session.authenticated ? (

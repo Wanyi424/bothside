@@ -1,9 +1,18 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import type { WizardStep } from '../../api'
 import { Button, Platform, Segments, Switch } from '../../ui/controls'
 import { KeyRound, ShieldCheck, Zap } from 'lucide-react'
 import { PasswordForm } from '../PasswordForm'
 import { HostIdentity } from '../HostIdentity'
+import { useT } from '../../i18n'
+import { settings } from '../../i18n/settings'
+
+// 把文案里的 {a} {b} 换成给定的节点。
+function fill(text: string, parts: Partial<Record<'a' | 'b', ReactNode>>) {
+  return text.split(/(\{[ab]\})/).map((part, i) => (
+    <Fragment key={i}>{part === '{a}' ? parts.a : part === '{b}' ? parts.b : part}</Fragment>
+  ))
+}
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -29,8 +38,9 @@ export type StepProps = {
 
 // Changes 是"会改动的地方"，紧跟在执行按钮下面。
 function Changes({ items }: { items: ReactNode[] }) {
+  const t = useT()
   return (
-    <ul className="changes" aria-label="会改动的地方">
+    <ul className="changes" aria-label={t(settings, 'changes')}>
       {items.map((it, i) => (
         <li key={i}>{it}</li>
       ))}
@@ -39,15 +49,16 @@ function Changes({ items }: { items: ReactNode[] }) {
 }
 
 export function StepAction(props: StepProps) {
+  const t = useT()
   switch (props.step.id) {
     case 'password':
       return <PasswordStep {...props} />
     case 'tailscale':
-      return <GuideStep {...props} button="已装好并登录" />
+      return <GuideStep {...props} button={t(settings, 'installedSignedIn')} />
     case 'mac':
       return <MacStep {...props} />
     case 'remote-login':
-      return <GuideStep {...props} button="已开启，重新检测" />
+      return <GuideStep {...props} button={t(settings, 'turnedOnRecheck')} />
     case 'win-to-mac':
       return <WinToMacStep {...props} />
     case 'mac-key':
@@ -64,9 +75,10 @@ export function StepAction(props: StepProps) {
 }
 
 function PasswordStep({ passwordSet, onPasswordSaved }: StepProps) {
+  const t = useT()
   return (
     <div className="form-block">
-      <PasswordForm passwordSet={passwordSet} done={onPasswordSaved} action="保存并继续" />
+      <PasswordForm passwordSet={passwordSet} done={onPasswordSaved} action={t(settings, 'saveAndContinue')} />
     </div>
   )
 }
@@ -87,15 +99,16 @@ function GuideStep({ step, recheck, busy, button }: StepProps & { button: string
 type MacChoice = { name: string; ip: string; online: boolean; suggestedUser?: string }
 
 function MacStep(props: StepProps) {
+  const t = useT()
   const { step, run, recheck, busy } = props
   const macs = (step.data?.macs as MacChoice[] | undefined) ?? []
   const [ip, setIp] = useState<string>((step.data?.selectedIp as string) || (macs.length === 1 ? macs[0].ip : ''))
   const chosen = macs.find((m) => m.ip === ip)
   const [user, setUser] = useState<string>((step.data?.user as string) || chosen?.suggestedUser || '')
-  if (macs.length === 0) return <GuideStep {...props} button="重新查找" />
+  if (macs.length === 0) return <GuideStep {...props} button={t(settings, 'searchAgain')} />
   return (
     <div className="form-block">
-      <div className="mac-choices" role="radiogroup" aria-label="选择 Mac">
+      <div className="mac-choices" role="radiogroup" aria-label={t(settings, 'stepMac')}>
         {macs.map((m) => (
           <button
             key={m.ip}
@@ -114,11 +127,11 @@ function MacStep(props: StepProps) {
             </span>
             <span className="mac-choice__name">{m.name}</span>
             <span className="mac-choice__ip mono">{m.ip}</span>
-            <span className="mac-choice__state">{m.online ? '在线' : 'Tailscale 显示不在线'}</span>
+            <span className="mac-choice__state">{m.online ? t(settings, 'online') : t(settings, 'offlineTailscale')}</span>
           </button>
         ))}
       </div>
-      <Field label="Mac 的登录用户名" hint="Mac 终端里输入 whoami 显示的名字">
+      <Field label={t(settings, 'macUsername')} hint={t(settings, 'macUsernameHint')}>
         <input className="input mono" value={user} onChange={(e) => setUser(e.target.value)} placeholder="zhangsan" />
       </Field>
       <div className="form-block__actions">
@@ -127,10 +140,10 @@ function MacStep(props: StepProps) {
           disabled={busy || !ip || user.trim() === ''}
           onClick={() => run({ ip, user: user.trim() })}
         >
-          使用这台 Mac
+          {t(settings, 'useThisMac')}
         </Button>
         <Button kind="ghost" disabled={busy} onClick={recheck}>
-          刷新列表
+          {t(settings, 'refreshList')}
         </Button>
       </div>
     </div>
@@ -138,6 +151,7 @@ function MacStep(props: StepProps) {
 }
 
 function WinToMacStep({ step, run, busy }: StepProps) {
+  const t = useT()
   const [alias, setAlias] = useState<string>((step.data?.defaultAlias as string) ?? 'bothside-mac')
   const [password, setPassword] = useState('')
   const [fingerprint, accept] = useState('')
@@ -146,7 +160,7 @@ function WinToMacStep({ step, run, busy }: StepProps) {
   return (
     <div className="form-block">
       <div className="form-grid">
-        <Field label="Mac 的登录密码" hint="只用这一次，不保存，也不会出现在执行过程里">
+        <Field label={t(settings, 'macPassword')} hint={t(settings, 'macPasswordHint')}>
           <input
             className="input"
             type="password"
@@ -157,8 +171,8 @@ function WinToMacStep({ step, run, busy }: StepProps) {
           />
         </Field>
         <Field
-          label="SSH 别名"
-          hint={step.data?.defaultAliasTaken ? '已有同名别名：指向这台 Mac 就沿用，否则请换一个' : undefined}
+          label={t(settings, 'sshAlias')}
+          hint={step.data?.defaultAliasTaken ? t(settings, 'aliasTakenMac') : undefined}
         >
           <input className="input mono" value={alias} onChange={(e) => setAlias(e.target.value)} />
         </Field>
@@ -174,20 +188,17 @@ function WinToMacStep({ step, run, busy }: StepProps) {
             void run({ alias, password, fingerprint })
           }}
         >
-          配置免密登录
+          {t(settings, 'setPasswordless')}
         </Button>
       </div>
       <Changes
         items={[
-          <>
-            Windows 生成 <code>~/.ssh/bothside_mac_ed25519</code>（已有就沿用）
-          </>,
-          <>
-            Mac 的 <code>~/.ssh/authorized_keys</code> 加入这把密钥
-          </>,
-          <>
-            Windows 的 <code>~/.ssh/config</code> 末尾追加 <code>{alias || '…'}</code>
-          </>,
+          fill(t(settings, 'winGenerateKey'), { a: <code>~/.ssh/bothside_mac_ed25519</code> }),
+          fill(t(settings, 'macAuthorizedKeys'), { a: <code>~/.ssh/authorized_keys</code> }),
+          fill(t(settings, 'winConfigAppend'), {
+            a: <code>~/.ssh/config</code>,
+            b: <code>{alias || '…'}</code>,
+          }),
         ]}
       />
     </div>
@@ -195,21 +206,16 @@ function WinToMacStep({ step, run, busy }: StepProps) {
 }
 
 function MacKeyStep({ step, run, busy }: StepProps) {
+  const t = useT()
   if (step.status !== 'todo') return null
   return (
     <div className="form-block">
       <div className="form-block__actions">
         <Button kind="primary" icon={KeyRound} disabled={busy} onClick={() => run({})}>
-          在 Mac 上生成密钥
+          {t(settings, 'generateKeyOnMac')}
         </Button>
       </div>
-      <Changes
-        items={[
-          <>
-            Mac 生成 <code>~/.ssh/bothside_win_ed25519</code>（已有就沿用）
-          </>,
-        ]}
-      />
+      <Changes items={[fill(t(settings, 'macGenerateKey'), { a: <code>~/.ssh/bothside_win_ed25519</code> })]} />
     </div>
   )
 }
@@ -227,31 +233,33 @@ type Inspect = {
 }
 
 function WindowsSSHStep({ step, run, busy, remote }: StepProps) {
+  const t = useT()
   const inspect = step.data?.inspect as Inspect | undefined
   const missing = (step.data?.missing as string[] | undefined) ?? []
   const [tighten, setTighten] = useState(false)
   const [shell, setShell] = useState<'keep' | 'cmd' | 'powershell'>('keep')
-  if (!inspect) return <p className="error-line">未能读取 Windows 的 SSH 状态，请重新检测。</p>
+  if (!inspect) return <p className="error-line">{t(settings, 'sshStatusUnread')}</p>
   const shellName =
     inspect.defaultShell === 'cmd' ? 'CMD' : inspect.defaultShell === 'powershell' ? 'PowerShell' : inspect.defaultShell
-  const todo = missing.filter((m) => !(m.startsWith('（可选）') && !tighten))
+  // 后台给出的可选事项，中文以“（可选）”开头，英文以 “(optional)” 开头。
+  const todo = missing.filter((m) => !(/^(（可选）|\(optional\))/.test(m) && !tighten))
   const nothing = todo.length === 0 && shell === 'keep'
   const rows: [boolean, string, string?][] = [
-    [inspect.sshd.installed, 'SSH 服务已安装'],
-    [inspect.sshd.automatic && inspect.sshd.running, 'SSH 服务开机自动启动'],
-    [inspect.keyAuthorized, 'Mac 的密钥已授权'],
+    [inspect.sshd.installed, t(settings, 'sshInstalled')],
+    [inspect.sshd.automatic && inspect.sshd.running, t(settings, 'sshAutomatic')],
+    [inspect.keyAuthorized, t(settings, 'macKeyAuthorized')],
     [
       inspect.sshRule === 'restricted' || inspect.sshRule === 'broad',
-      'SSH 防火墙规则',
+      t(settings, 'sshFirewallRule'),
       inspect.sshRule === 'broad'
-        ? `允许：${(inspect.sshRuleRemote ?? []).join('、')}`
+        ? t(settings, 'firewallAllows', { list: (inspect.sshRuleRemote ?? []).join(t(settings, 'listSeparator')) })
         : inspect.sshRule === 'restricted'
-          ? '只允许 Mac'
+          ? t(settings, 'macOnly')
           : inspect.sshRule === 'disabled'
-            ? '被停用'
-            : '没有规则',
+            ? t(settings, 'ruleDisabled')
+            : t(settings, 'noRule'),
     ],
-    [inspect.panelRuleOk, `控制面板防火墙（${inspect.port}）`, inspect.panelRuleProblem],
+    [inspect.panelRuleOk, t(settings, 'panelFirewall', { port: inspect.port }), inspect.panelRuleProblem],
   ]
   return (
     <div className="form-block">
@@ -272,25 +280,25 @@ function WindowsSSHStep({ step, run, busy, remote }: StepProps) {
             checked={tighten}
             onChange={(e) => setTighten(e.target.checked)}
           />
-          收紧 SSH 防火墙规则，只允许 Mac 连接
+          {t(settings, 'tightenRule')}
         </label>
       )}
       <div className="inline-field">
-        <span className="inline-field__label">Mac 登录后的命令行</span>
+        <span className="inline-field__label">{t(settings, 'shellAfterMacLogin')}</span>
         <Segments
-          label="默认命令行"
+          label={t(settings, 'defaultShell')}
           disabled={busy || remote}
           value={shell}
           onChange={setShell}
           options={[
-            { key: 'keep', text: `不变（${shellName}）` },
+            { key: 'keep', text: t(settings, 'keepShell', { shell: shellName }) },
             { key: 'cmd', text: 'CMD' },
             { key: 'powershell', text: 'PowerShell' },
           ]}
         />
       </div>
       {remote ? (
-        <p className="form-note">这一步会弹出管理员确认框，请在 Windows 本机上操作</p>
+        <p className="form-note">{t(settings, 'adminOnWindows')}</p>
       ) : (
         <div className="form-block__actions">
           <Button
@@ -299,7 +307,7 @@ function WindowsSSHStep({ step, run, busy, remote }: StepProps) {
             disabled={busy || nothing}
             onClick={() => run({ tightenSsh: tighten, defaultShell: shell })}
           >
-            以管理员身份执行
+            {t(settings, 'runAsAdmin')}
           </Button>
         </div>
       )}
@@ -307,7 +315,7 @@ function WindowsSSHStep({ step, run, busy, remote }: StepProps) {
         <Changes
           items={[
             ...todo,
-            ...(shell !== 'keep' ? [`Mac 登录后默认使用 ${shell === 'cmd' ? 'CMD' : 'PowerShell'}`] : []),
+            ...(shell !== 'keep' ? [t(settings, 'macDefaultShell', { shell: shell === 'cmd' ? 'CMD' : 'PowerShell' })] : []),
           ]}
         />
       )}
@@ -316,33 +324,33 @@ function WindowsSSHStep({ step, run, busy, remote }: StepProps) {
 }
 
 function MacToWinStep({ step, run, busy }: StepProps) {
+  const t = useT()
   const [alias, setAlias] = useState<string>((step.data?.defaultAlias as string) ?? 'bothside-win')
   if (step.status !== 'todo') return null
   return (
     <div className="form-block">
       <Field
-        label="Mac 上的 SSH 别名"
+        label={t(settings, 'aliasOnMac')}
         hint={
           step.data?.defaultAliasTaken
-            ? '已有同名别名：指向这台 Windows 就沿用，否则请换一个'
-            : `之后在 Mac 终端输入 ssh ${alias || '别名'}`
+            ? t(settings, 'aliasTakenWindows')
+            : t(settings, 'thenSsh', { alias: alias || t(settings, 'alias') })
         }
       >
         <input className="input mono" value={alias} onChange={(e) => setAlias(e.target.value)} />
       </Field>
       <div className="form-block__actions">
         <Button kind="primary" icon={KeyRound} disabled={busy || !alias} onClick={() => run({ alias })}>
-          配置 Mac 登录 Windows
+          {t(settings, 'setupMacSignIn')}
         </Button>
       </div>
       <Changes
         items={[
-          <>
-            Mac 的 <code>~/.ssh/known_hosts</code> 记下这台 Windows
-          </>,
-          <>
-            Mac 的 <code>~/.ssh/config</code> 末尾追加 <code>{alias || '…'}</code>
-          </>,
+          fill(t(settings, 'macKnownHosts'), { a: <code>~/.ssh/known_hosts</code> }),
+          fill(t(settings, 'macConfigAppend'), {
+            a: <code>~/.ssh/config</code>,
+            b: <code>{alias || '…'}</code>,
+          }),
         ]}
       />
     </div>
@@ -350,20 +358,21 @@ function MacToWinStep({ step, run, busy }: StepProps) {
 }
 
 function SyncStep({ step, run, busy }: StepProps) {
+  const t = useT()
   const [autostart, setAutostart] = useState<boolean>(step.data?.autostart === undefined ? true : !!step.data.autostart)
   if (step.status === 'error') return null
   return (
     <div className="form-block">
       <div className="inline-field">
         <span className="inline-field__label">
-          开机自启
-          <span className="inline-field__note">出门只带 Mac 时需要 bothside 在这台 Windows 上运行</span>
+          {t(settings, 'autostart')}
+          <span className="inline-field__note">{t(settings, 'autostartNote')}</span>
         </span>
-        <Switch label="开机自启" disabled={busy} value={autostart} onChange={setAutostart} />
+        <Switch label={t(settings, 'autostart')} disabled={busy} value={autostart} onChange={setAutostart} />
       </div>
       <div className="form-block__actions">
         <Button kind="primary" icon={Zap} disabled={busy} onClick={() => run({ autostart })}>
-          启动同步服务并完成
+          {t(settings, 'startSyncAndFinish')}
         </Button>
       </div>
     </div>

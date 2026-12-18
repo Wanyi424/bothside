@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/mutagen"
 	"bothside/internal/ops"
 	"bothside/internal/system"
@@ -85,6 +86,19 @@ var Steps = []struct{ ID, Title string }{
 	{StepSync, "同步服务和开机自启"},
 }
 
+// stepTitlesEn 是各步骤标题的英文，顺序同 Steps。
+var stepTitlesEn = []string{
+	"Set an access password",
+	"Connect to Tailscale",
+	"Choose a Mac",
+	"Remote Login on the Mac",
+	"SSH from Windows to Mac",
+	"SSH key on Mac",
+	"SSH service and firewall on Windows",
+	"SSH from Mac to Windows",
+	"Sync service and automatic startup",
+}
+
 func stepIndex(id string) int {
 	for i, s := range Steps {
 		if s.ID == id {
@@ -92,6 +106,15 @@ func stepIndex(id string) int {
 		}
 	}
 	return -1
+}
+
+// stepTitle 返回某一步骤标题在 lang 下的文字。
+func stepTitle(id string, lang i18n.Lang) string {
+	i := stepIndex(id)
+	if i < 0 {
+		return id
+	}
+	return lang.T(Steps[i].Title, stepTitlesEn[i])
 }
 
 // 步骤的状态。
@@ -105,6 +128,29 @@ const (
 	StatusUnchecked = "unchecked" // 还没检测过
 )
 
+// text 是一句两种语言的文字：中文、英文和两种语言共用的参数。检测结果先记成这种形式，
+// 页面读取时（State）再按页面语言变成文字，切换语言后不需要重新检测。
+// en 为空表示只有中文（比如命令的原始输出）；fn 不为空时用 fn 生成文字，用于参数本身也随语言变化的情况。
+type text struct {
+	zh, en string
+	args   []any
+	fn     func(i18n.Lang) string
+}
+
+func tr(zh, en string, args ...any) text    { return text{zh: zh, en: en, args: args} }
+func plain(s string) text                   { return text{zh: s} }
+func byLang(fn func(i18n.Lang) string) text { return text{fn: fn} }
+
+func (t text) in(lang i18n.Lang) string {
+	switch {
+	case t.fn != nil:
+		return t.fn(lang)
+	case t.en == "":
+		return t.zh
+	}
+	return lang.F(t.zh, t.en, t.args...)
+}
+
 // StepState 是一个步骤的状态。
 type StepState struct {
 	ID        string     `json:"id"`
@@ -113,6 +159,19 @@ type StepState struct {
 	Detail    string     `json:"detail,omitempty"`
 	Data      any        `json:"data,omitempty"`
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+
+	// text、detail 是 Text、Detail 的两种语言；renderData 不为空时 Data 也随语言变化，由它按语言生成。
+	text, detail text
+	renderData   func(i18n.Lang) any
+}
+
+// in 返回这一步在 lang 下的状态。
+func (s StepState) in(lang i18n.Lang) StepState {
+	s.Text, s.Detail = s.text.in(lang), s.detail.in(lang)
+	if s.renderData != nil {
+		s.Data = s.renderData(lang)
+	}
+	return s
 }
 
 // State 是向导的全部状态。
@@ -130,28 +189,42 @@ type InputError struct{ Message string }
 
 func (e *InputError) Error() string { return e.Message }
 
-func inputErr(format string, args ...any) error {
-	return &InputError{Message: fmt.Sprintf(format, args...)}
+func inputErr(ctx context.Context, zh, en string, args ...any) error {
+	return &InputError{Message: i18n.F(ctx, zh, en, args...)}
 }
 
-// BusyError 表示正在执行另一个步骤。
-type BusyError struct{ Step string }
+// BusyError 表示正在执行另一个步骤。Lang 是返回给用户时使用的语言。
+type BusyError struct {
+	Step string
+	Lang i18n.Lang
+}
 
 func (e *BusyError) Error() string {
-	return fmt.Sprintf("正在执行「%s」，请等它完成", Steps[stepIndex(e.Step)].Title)
+	return e.Lang.F("正在执行「%s」，请等它完成", "“%s” is running. Please wait for it to finish.", stepTitle(e.Step, e.Lang))
 }
 
-// ErrNeedsLocal 表示这一步要在 Windows 本机上操作（会弹出管理员确认框）。
-var ErrNeedsLocal = errors.New("这一步会在 Windows 上弹出管理员确认框，请在 Windows 本机上打开控制面板操作")
+// needsLocalError 表示这一步要在 Windows 本机上操作（会弹出管理员确认框）。
+type needsLocalError struct{ lang i18n.Lang }
 
-// State 返回向导当前的状态。
-func (w *Wizard) State() State {
+func (e *needsLocalError) Error() string {
+	return e.lang.T("这一步会在 Windows 上弹出管理员确认框，请在 Windows 本机上打开控制面板操作",
+		"Open bothside on the Windows PC to approve the administrator prompt.")
+}
+
+// Is 让 errors.Is(err, ErrNeedsLocal) 对任何语言的 needsLocalError 都成立。
+func (e *needsLocalError) Is(target error) bool { return target == ErrNeedsLocal }
+
+// ErrNeedsLocal 是中文的 needsLocalError，供调用方用 errors.Is 判断是不是这种情况。
+var ErrNeedsLocal error = &needsLocalError{}
+
+// State 返回向导当前的状态，文字用 lang。
+func (w *Wizard) State(lang i18n.Lang) State {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	st := State{Running: w.running}
 	for _, s := range Steps {
 		if v, ok := w.states[s.ID]; ok {
-			st.Steps = append(st.Steps, v)
+			st.Steps = append(st.Steps, v.in(lang))
 		} else {
 			st.Steps = append(st.Steps, StepState{ID: s.ID, Status: StatusUnchecked})
 		}
@@ -165,7 +238,7 @@ func (w *Wizard) State() State {
 
 func (w *Wizard) publish() {
 	if w.OnChange != nil {
-		w.OnChange(w.State())
+		w.OnChange(w.State(i18n.Zh))
 	}
 }
 
@@ -187,26 +260,26 @@ func (w *Wizard) setStates(op *ops.Op, states ...StepState) {
 }
 
 // StartCheck 从 from 这一步开始检测。正在检测时取消旧的检测；正在执行时返回 BusyError。
-func (w *Wizard) StartCheck(from string) (*ops.Op, error) {
+func (w *Wizard) StartCheck(from string, lang i18n.Lang) (*ops.Op, error) {
 	start := stepIndex(from)
 	if start < 0 {
-		return nil, inputErr("未知的步骤：%s", from)
+		return nil, &InputError{Message: lang.F("未知的步骤：%s", "Unknown step: %s", from)}
 	}
-	return w.start("", "检测设置状态", 5*time.Minute, func(ctx context.Context, op *ops.Op) error {
+	return w.start("", lang.T("检测设置状态", "Checking setup"), lang, 5*time.Minute, func(ctx context.Context, op *ops.Op) error {
 		return w.checkFrom(ctx, op, start)
 	})
 }
 
 // StartRun 执行某一步，成功后从这一步开始重新检测。local 表示请求来自 Windows 本机。
-func (w *Wizard) StartRun(id string, input json.RawMessage, local bool) (*ops.Op, error) {
+func (w *Wizard) StartRun(id string, input json.RawMessage, local bool, lang i18n.Lang) (*ops.Op, error) {
 	i := stepIndex(id)
 	if i < 0 {
-		return nil, inputErr("未知的步骤：%s", id)
+		return nil, &InputError{Message: lang.F("未知的步骤：%s", "Unknown step: %s", id)}
 	}
 	if id == StepWindowsSSH && !local {
-		return nil, ErrNeedsLocal
+		return nil, &needsLocalError{lang: lang}
 	}
-	return w.start(id, Steps[i].Title, 20*time.Minute, func(ctx context.Context, op *ops.Op) error {
+	return w.start(id, stepTitle(id, lang), lang, 20*time.Minute, func(ctx context.Context, op *ops.Op) error {
 		if err := w.run(ctx, id, input); err != nil {
 			return err
 		}
@@ -214,13 +287,13 @@ func (w *Wizard) StartRun(id string, input json.RawMessage, local bool) (*ops.Op
 	})
 }
 
-func (w *Wizard) start(runStep, title string, timeout time.Duration, fn func(ctx context.Context, op *ops.Op) error) (*ops.Op, error) {
+func (w *Wizard) start(runStep, title string, lang i18n.Lang, timeout time.Duration, fn func(ctx context.Context, op *ops.Op) error) (*ops.Op, error) {
 	w.mu.Lock()
 	prev := w.current
 	if prev != nil && prev.Status() == ops.Running {
 		if w.running != "" {
 			w.mu.Unlock()
-			return nil, &BusyError{Step: w.running}
+			return nil, &BusyError{Step: w.running, Lang: lang}
 		}
 		prev.Cancel() // 新的检测或执行取代正在进行的检测
 	}
@@ -249,12 +322,13 @@ func (w *Wizard) start(runStep, title string, timeout time.Duration, fn func(ctx
 
 // checkFrom 从第 start 步开始依次检测，遇到第一个没完成的步骤就停下。
 func (w *Wizard) checkFrom(ctx context.Context, op *ops.Op, start int) error {
+	lang := i18n.From(ctx)
 	for i := start; i < len(Steps); i++ {
 		id := Steps[i].ID
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		op.Step("检测：" + Steps[i].Title)
+		op.Step(lang.F("检测：%s", "Checking: %s", stepTitle(id, lang)))
 		w.setStates(op, StepState{ID: id, Status: StatusChecking})
 		stepCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		s := w.check(stepCtx, id)
@@ -265,11 +339,12 @@ func (w *Wizard) checkFrom(ctx context.Context, op *ops.Op, start int) error {
 		}
 		now := time.Now()
 		s.CheckedAt = &now
+		s = s.in(lang)
 		switch s.Status {
 		case StatusDone:
 			op.Log(ops.KindInfo, "✓ "+s.Text)
 		case StatusError:
-			op.Log(ops.KindError, "✗ "+s.Text+"："+s.Detail)
+			op.Log(ops.KindError, lang.F("✗ %s：%s", "✗ %s: %s", s.Text, s.Detail))
 		default:
 			op.Log(ops.KindWarn, "! "+s.Text)
 		}
@@ -291,7 +366,7 @@ func (w *Wizard) check(ctx context.Context, id string) StepState {
 	var s StepState
 	switch id {
 	case StepPassword:
-		s = w.checkPassword()
+		s = w.checkPassword(ctx)
 	case StepTailscale:
 		s = w.checkTailscale(ctx)
 	case StepMac:
@@ -309,7 +384,7 @@ func (w *Wizard) check(ctx context.Context, id string) StepState {
 	case StepSync:
 		s = w.checkSync(ctx)
 	default:
-		s = StepState{Status: StatusError, Text: "未知的步骤：" + id}
+		s = StepState{Status: StatusError, text: tr("未知的步骤：%s", "Unknown step: %s", id)}.in(i18n.From(ctx))
 	}
 	s.ID = id
 	return s
@@ -331,41 +406,51 @@ func (w *Wizard) run(ctx context.Context, id string, input json.RawMessage) erro
 	case StepSync:
 		return w.runSync(ctx, input)
 	default:
-		return inputErr("这一步不需要执行操作")
+		return inputErr(ctx, "这一步不需要执行操作", "There is nothing to run for this step")
 	}
 }
 
-func done(text string, data any) StepState {
-	return StepState{Status: StatusDone, Text: text, Data: data}
+func done(text text, data any) StepState {
+	return StepState{Status: StatusDone, text: text, Data: data}.in(i18n.Zh)
 }
 
-func todo(text, detail string, data any) StepState {
-	return StepState{Status: StatusTodo, Text: text, Detail: detail, Data: data}
+func todo(text, detail text, data any) StepState {
+	return StepState{Status: StatusTodo, text: text, detail: detail, Data: data}.in(i18n.Zh)
 }
 
-func failed(text string, err error) StepState {
-	return StepState{Status: StatusError, Text: text, Detail: err.Error()}
+func failed(text text, err error) StepState {
+	return StepState{Status: StatusError, text: text, detail: plain(err.Error())}.in(i18n.Zh)
 }
 
-func blocked(text string) StepState { return StepState{Status: StatusBlocked, Text: text} }
+func blocked(text text) StepState {
+	return StepState{Status: StatusBlocked, text: text}.in(i18n.Zh)
+}
 
-func decode(input json.RawMessage, v any) error {
+// prereq 返回"请先完成某一步"的文字，id 是那一步。
+func prereq(id string) text {
+	return byLang(func(lang i18n.Lang) string {
+		return lang.F("请先完成「%s」", "Finish “%s” first.", stepTitle(id, lang))
+	})
+}
+
+func decode(ctx context.Context, input json.RawMessage, v any) error {
 	if len(input) == 0 {
 		return nil
 	}
 	if err := json.Unmarshal(input, v); err != nil {
-		return inputErr("提交的内容格式不正确")
+		return inputErr(ctx, "提交的内容格式不正确", "Invalid request data")
 	}
 	return nil
 }
 
 // ---- 第 1 步：访问密码 ----
 
-func (w *Wizard) checkPassword() StepState {
+func (w *Wizard) checkPassword(ctx context.Context) StepState {
 	if w.Store.Get().Panel.PasswordHash != "" {
-		return done("已设置访问密码", nil)
+		return done(tr("已设置访问密码", "Access password set"), nil)
 	}
-	return todo("还没有设置访问密码", "从 Mac 打开控制面板时需要输入这个密码。", nil)
+	return todo(tr("还没有设置访问密码", "Set an access password"),
+		tr("从 Mac 打开控制面板时需要输入这个密码。", "You’ll need this password to open the panel from the Mac."), nil)
 }
 
 // ---- 第 2 步：Tailscale ----
@@ -374,23 +459,25 @@ func (w *Wizard) checkTailscale(ctx context.Context) StepState {
 	st, err := w.Tailscale(ctx)
 	switch {
 	case errors.Is(err, tailscale.ErrNotInstalled):
-		return todo("没有找到 Tailscale",
-			"请到 https://tailscale.com/download 下载安装 Tailscale，并在 Windows 和 Mac 上用同一个账号登录。完成后点\"重新检测\"。", nil)
+		return todo(tr("没有找到 Tailscale", "Tailscale was not found"),
+			tr(`请到 https://tailscale.com/download 下载安装 Tailscale，并在 Windows 和 Mac 上用同一个账号登录。完成后点"重新检测"。`,
+				"Download and install Tailscale from https://tailscale.com/download, then sign in with the same account on Windows and the Mac. When done, click “Check again”."), nil)
 	case err != nil:
-		return failed("无法读取 Tailscale 的状态", err)
+		return failed(tr("无法读取 Tailscale 的状态", "Could not read the Tailscale status"), err)
 	case st.BackendState != "Running":
-		return todo("Tailscale 已安装，但还没有连接",
-			"请打开 Tailscale 并登录（当前状态："+st.BackendState+"）。完成后点\"重新检测\"。", nil)
+		return todo(tr("Tailscale 已安装，但还没有连接", "Tailscale is installed but not connected"),
+			tr(`请打开 Tailscale 并登录（当前状态：%s）。完成后点"重新检测"。`,
+				"Open Tailscale and sign in (current state: %s). When done, click “Check again”.", st.BackendState), nil)
 	}
 	ip := st.Self.IPv4()
 	user, _ := w.System.User()
-	if err := w.Store.Update(func(c *config.Config) {
+	if err := w.Store.UpdateWithLang(i18n.From(ctx), func(c *config.Config) {
 		c.Windows.TailscaleIP = ip
 		c.Windows.User = user.Name
 	}); err != nil {
-		return failed("保存配置失败", err)
+		return failed(tr("保存配置失败", "Could not save the settings"), err)
 	}
-	return done(fmt.Sprintf("Tailscale 已连接：这台 Windows 是 %s（%s）", st.Self.ShortName(), ip), nil)
+	return done(tr("Tailscale 已连接：这台 Windows 是 %s（%s）", "Connected to Tailscale as %s (%s)", st.Self.ShortName(), ip), nil)
 }
 
 // ---- 第 3 步：选择 Mac ----
@@ -407,7 +494,7 @@ type MacChoice struct {
 func (w *Wizard) checkMac(ctx context.Context) StepState {
 	st, err := w.Tailscale(ctx)
 	if err != nil || st.BackendState != "Running" {
-		return blocked("请先完成「连接 Tailscale」")
+		return blocked(prereq(StepTailscale))
 	}
 	hosts := w.windowsSSHHosts()
 	var choices []MacChoice
@@ -421,13 +508,14 @@ func (w *Wizard) checkMac(ctx context.Context) StepState {
 	cfg := w.Store.Get()
 	data := map[string]any{"macs": choices, "selectedIp": cfg.Mac.TailscaleIP, "user": cfg.Mac.User}
 	if cfg.Mac.TailscaleIP != "" && cfg.Mac.User != "" {
-		return done(fmt.Sprintf("已选择 %s（%s），登录用户名 %s", cfg.Mac.TailscaleName, cfg.Mac.TailscaleIP, cfg.Mac.User), data)
+		return done(tr("已选择 %s（%s），登录用户名 %s", "Selected %s (%s) · Username %s", cfg.Mac.TailscaleName, cfg.Mac.TailscaleIP, cfg.Mac.User), data)
 	}
 	if len(choices) == 0 {
-		return todo("Tailscale 网络里没有找到 Mac",
-			"请确认 Mac 已经安装 Tailscale，并且和这台 Windows 用同一个账号登录。完成后点\"重新检测\"。", data)
+		return todo(tr("Tailscale 网络里没有找到 Mac", "No Mac was found on the Tailscale network"),
+			tr(`请确认 Mac 已经安装 Tailscale，并且和这台 Windows 用同一个账号登录。完成后点"重新检测"。`,
+				"Make sure Tailscale is installed on the Mac and that it is signed in with the same account as this Windows computer. When done, click “Check again”."), data)
 	}
-	return todo("请选择要连接的 Mac，并填写 Mac 的登录用户名", "", data)
+	return todo(tr("请选择要连接的 Mac，并填写 Mac 的登录用户名", "Choose a Mac and enter your username"), plain(""), data)
 }
 
 func (w *Wizard) runMac(ctx context.Context, input json.RawMessage) error {
@@ -435,32 +523,34 @@ func (w *Wizard) runMac(ctx context.Context, input json.RawMessage) error {
 		IP   string `json:"ip"`
 		User string `json:"user"`
 	}
-	if err := decode(input, &in); err != nil {
+	if err := decode(ctx, input, &in); err != nil {
 		return err
 	}
 	if in.User == "" || containsSpace(in.User) {
-		return inputErr("请填写 Mac 的登录用户名（就是 Mac 终端里 whoami 显示的名字，不含空格）")
+		return inputErr(ctx, "请填写 Mac 的登录用户名（就是 Mac 终端里 whoami 显示的名字，不含空格）",
+			"Enter your Mac username without spaces. Run whoami in Terminal on the Mac to find it.")
 	}
-	ops.From(ctx).Step("确认这台 Mac 在 Tailscale 网络里")
+	ops.From(ctx).Step(i18n.T(ctx, "确认这台 Mac 在 Tailscale 网络里", "Confirm this Mac is on the Tailscale network"))
 	st, err := w.Tailscale(ctx)
 	if err != nil {
 		return err
 	}
 	peer, ok := st.FindPeer(in.IP)
 	if !ok || peer.OS != "macOS" {
-		return inputErr("Tailscale 网络里没有地址为 %s 的 Mac", in.IP)
+		return inputErr(ctx, "Tailscale 网络里没有地址为 %s 的 Mac", "There is no Mac with the address %s on the Tailscale network", in.IP)
 	}
 	current := w.Store.Get()
 	if current.Mac.SSHAlias != "" && (current.Mac.TailscaleIP != in.IP || current.Mac.User != in.User) {
 		for _, share := range current.Shares {
 			a, b := share.Locations()
 			if a.DeviceID == config.LegacyMacID || b.DeviceID == config.LegacyMacID {
-				return inputErr("当前 Mac 仍被任务使用。要连接另一台设备，请从「管理连接」添加。")
+				return inputErr(ctx, "当前 Mac 仍被任务使用。要连接另一台设备，请从「管理连接」添加。",
+					"Sync tasks still use this Mac. To add another device, choose “Manage connections”.")
 			}
 		}
 	}
-	ops.From(ctx).Step("保存选择")
-	return w.Store.Update(func(c *config.Config) {
+	ops.From(ctx).Step(i18n.T(ctx, "保存选择", "Save the selection"))
+	return w.Store.UpdateWithLang(i18n.From(ctx), func(c *config.Config) {
 		if c.Mac.TailscaleIP != in.IP || c.Mac.User != in.User {
 			c.Mac = config.Mac{}
 			// 换了一台 Mac：之前的 SSH 配置都不再适用。
@@ -476,30 +566,41 @@ func (w *Wizard) runMac(ctx context.Context, input json.RawMessage) error {
 func (w *Wizard) checkRemoteLogin(ctx context.Context) StepState {
 	cfg := w.Store.Get()
 	if cfg.Mac.TailscaleIP == "" {
-		return blocked("请先完成「选择 Mac」")
+		return blocked(prereq(StepMac))
 	}
 	addr := net.JoinHostPort(cfg.Mac.TailscaleIP, "22")
 	log := ops.From(ctx)
-	log.Log(ops.KindCommand, "连接 "+addr+"（TCP，最多等 8 秒）")
+	log.Log(ops.KindCommand, i18n.F(ctx, "连接 %s（TCP，最多等 8 秒）", "Connecting to %s (TCP, waiting up to 8 seconds)", addr))
 	start := time.Now()
 	d := net.Dialer{Timeout: 8 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		log.Log(ops.KindStderr, err.Error())
-		return todo("无法连接 Mac 的 SSH 端口", remoteLoginGuide+"\n\n（原始信息："+err.Error()+"）", nil)
+		return todo(tr("无法连接 Mac 的 SSH 端口", "Could not connect to the SSH port on the Mac"),
+			byLang(func(lang i18n.Lang) string {
+				return remoteLoginGuide.in(lang) + lang.F("\n\n（原始信息：%s）", "\n\n(Original error: %s)", err.Error())
+			}), nil)
 	}
 	conn.Close()
-	log.Log(ops.KindStdout, fmt.Sprintf("已连接，用时 %.1f 秒", time.Since(start).Seconds()))
-	return done("Mac 已开启远程登录", remoteLoginTip)
+	log.Log(ops.KindStdout, i18n.F(ctx, "已连接，用时 %.1f 秒", "Connected in %.1f seconds", time.Since(start).Seconds()))
+	s := done(tr("Mac 已开启远程登录", "Remote Login is enabled on the Mac"), nil)
+	s.renderData = func(lang i18n.Lang) any { return remoteLoginTip.in(lang) }
+	return s
 }
 
-const remoteLoginGuide = `请在 Mac 上开启"远程登录"：
+var remoteLoginGuide = tr(`请在 Mac 上开启"远程登录"：
 1. 打开"系统设置"→"通用"→"共享"；
 2. 打开"远程登录"开关；
 3. 如果要共享"文稿""桌面""下载"等文件夹，点"远程登录"旁边的 ⓘ，勾选"允许远程用户完全磁盘访问"。
-如果 Mac 在睡眠，请先唤醒它。完成后点"重新检测"。`
+如果 Mac 在睡眠，请先唤醒它。完成后点"重新检测"。`,
+	`Wake your Mac, then turn on Remote Login.
+1. Open System Settings → General → Sharing.
+2. Turn on Remote Login and allow your account to connect.
+3. If you need to sync protected folders, click ⓘ next to Remote Login and select “Allow full disk access for remote users”.
+Return to bothside and click “Check again”.`)
 
-const remoteLoginTip = `提示：如果要共享"文稿""桌面""下载"等文件夹，需要在 Mac 的"远程登录"设置里勾选"允许远程用户完全磁盘访问"。`
+var remoteLoginTip = tr(`提示：如果要共享"文稿""桌面""下载"等文件夹，需要在 Mac 的"远程登录"设置里勾选"允许远程用户完全磁盘访问"。`,
+	"Tip: to share folders such as “Documents”, “Desktop” and “Downloads”, select “Allow full disk access for remote users” in the Mac's “Remote Login” settings.")
 
 // ---- 第 9 步：同步服务和开机自启 ----
 
@@ -507,47 +608,46 @@ func (w *Wizard) checkSync(ctx context.Context) StepState {
 	autostart, _ := w.System.Autostart()
 	data := map[string]any{"autostart": autostart}
 	if w.Daemon == nil {
-		return StepState{Status: StatusError, Text: "找不到内置的 Mutagen", Detail: "请重新安装 bothside。", Data: data}
+		return (StepState{Status: StatusError, text: tr("找不到内置的 Mutagen", "Bundled copy of Mutagen not found"),
+			detail: tr("请重新安装 bothside。", "Reinstall bothside."), Data: data}).in(i18n.Zh)
 	}
 	if _, err := w.Daemon.List(ctx); err != nil {
 		if errors.Is(err, mutagen.ErrDaemonNotRunning) {
-			return todo("同步服务没有运行", "", data)
+			return todo(tr("同步服务没有运行", "The sync service is not running"), plain(""), data)
 		}
-		return StepState{Status: StatusError, Text: "无法读取同步服务的状态", Detail: err.Error(), Data: data}
+		return (StepState{Status: StatusError, text: tr("无法读取同步服务的状态", "Could not read the sync service status"), detail: plain(err.Error()), Data: data}).in(i18n.Zh)
 	}
-	text := "同步服务正在运行；"
-	if autostart {
-		text += "已设置开机自启"
-	} else {
-		text += "没有设置开机自启"
+	t := tr("同步服务正在运行；已设置开机自启", "The sync service is running. bothside will start when you sign in to Windows.")
+	if !autostart {
+		t = tr("同步服务正在运行；没有设置开机自启", "The sync service is running. Automatic startup is off.")
 	}
-	return done(text, data)
+	return done(t, data)
 }
 
 func (w *Wizard) runSync(ctx context.Context, input json.RawMessage) error {
 	var in struct {
 		Autostart bool `json:"autostart"`
 	}
-	if err := decode(input, &in); err != nil {
+	if err := decode(ctx, input, &in); err != nil {
 		return err
 	}
 	if w.Daemon == nil {
-		return errors.New("找不到内置的 Mutagen，请重新安装 bothside")
+		return errors.New(i18n.T(ctx, "找不到内置的 Mutagen，请重新安装 bothside", "Bundled copy of Mutagen not found. Reinstall bothside."))
 	}
 	log := ops.From(ctx)
-	log.Step("启动同步服务")
+	log.Step(i18n.T(ctx, "启动同步服务", "Start the sync service"))
 	if err := w.Daemon.DaemonStart(ctx); err != nil {
-		return fmt.Errorf("启动同步服务失败：%w", err)
+		return fmt.Errorf(i18n.T(ctx, "启动同步服务失败：%w", "Could not start the sync service: %w"), err)
 	}
 	if in.Autostart {
-		log.Step("设置开机自启（在注册表 HKCU\\...\\Run 里添加 bothside）")
+		log.Step(i18n.T(ctx, "设置开机自启（在注册表 HKCU\\...\\Run 里添加 bothside）", "Start bothside at sign-in (adds bothside to HKCU\\...\\Run)"))
 	} else {
-		log.Step("关闭开机自启")
+		log.Step(i18n.T(ctx, "关闭开机自启", "Disable automatic startup"))
 	}
 	if err := w.System.SetAutostart(in.Autostart); err != nil {
-		return fmt.Errorf("设置开机自启失败：%w", err)
+		return fmt.Errorf(i18n.T(ctx, "设置开机自启失败：%w", "Could not change the startup setting: %w"), err)
 	}
-	return w.Store.Update(func(c *config.Config) { c.Autostart = in.Autostart })
+	return w.Store.UpdateWithLang(i18n.From(ctx), func(c *config.Config) { c.Autostart = in.Autostart })
 }
 
 func containsSpace(s string) bool {

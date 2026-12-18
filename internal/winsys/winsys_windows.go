@@ -48,6 +48,12 @@ func Confirm(title, text string) bool {
 	return ret == idYes
 }
 
+// Inform 用于正常完成的提示。
+func Inform(title, text string) error {
+	_, err := messageBox(title, text, windows.MB_OK|windows.MB_ICONINFORMATION)
+	return err
+}
+
 // Alert 弹出错误提示框，等用户关闭后返回。弹窗失败时返回错误。
 func Alert(title, text string) error {
 	_, err := messageBox(title, text, windows.MB_OK|windows.MB_ICONERROR)

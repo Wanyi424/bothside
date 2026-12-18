@@ -17,11 +17,15 @@ import { Library } from './Library'
 import { Inspector } from './Inspector'
 import { categories, Emblem, useMarks } from './Marks'
 import { Connection, ServiceButton } from './Connection'
+import { useT } from '../i18n'
+import { common } from '../i18n/common'
+import { activity } from '../i18n/activity'
 
 const AddShare = lazy(() => import('./AddShare').then((m) => ({ default: m.AddShare })))
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
 
 function Advisory() {
+  const t = useT()
   const { syncError, overviewError, overview } = useData()
   const service = overview?.syncService
   const issue = service?.action && service.state !== 'ok' ? service.text : syncError || overviewError
@@ -34,7 +38,7 @@ function Advisory() {
         <ServiceButton item={service} />
       ) : (
         <Button small onClick={refreshActive}>
-          重试
+          {t(common, 'retry')}
         </Button>
       )}
     </div>
@@ -42,6 +46,7 @@ function Advisory() {
 }
 
 export function Desk({ route }: { route: Route }) {
+  const t = useT()
   const { shares: allShares, settings, overview, syncError, loading } = useData()
   const devices = settings?.devices ?? [local]
   const { notify } = useUI()
@@ -132,7 +137,7 @@ export function Desk({ route }: { route: Route }) {
       }
       if (replacement) choose(replacement, true)
       else if (!previous || shareKey(previous) !== targetId) {
-        notify('找不到这个同步任务', true)
+        notify(t(activity, 'syncNotFound'), true)
         goTo({ page: 'sync' }, true)
       }
     }
@@ -154,6 +159,7 @@ export function Desk({ route }: { route: Route }) {
     targetId,
     choose,
     notify,
+    t,
   ])
 
   const add = useCallback(() => {
@@ -195,7 +201,7 @@ export function Desk({ route }: { route: Route }) {
           {loading ? (
             <div className="loading-state" role="status">
               <LoaderCircle className="spin" size={22} />
-              正在读取同步任务
+              {t(activity, 'loadingSyncs')}
             </div>
           ) : (
             !syncError &&
@@ -203,7 +209,7 @@ export function Desk({ route }: { route: Route }) {
               <button
                 className="first-action"
                 type="button"
-                aria-label={scoped && !scoped.online ? '检查连接' : '新建同步'}
+                aria-label={scoped && !scoped.online ? t(activity, 'checkConnection') : t(activity, 'newSync')}
                 onClick={add}
               >
                 <span className="first-illustration" aria-hidden="true">
@@ -220,13 +226,13 @@ export function Desk({ route }: { route: Route }) {
                   {scoped ? (
                     <span className="ellipsis">
                       {!scoped.online
-                        ? '检查 ' + scoped.name + ' 的连接'
+                        ? t(activity, 'checkDeviceConnection', { name: scoped.name })
                         : scoped.method === 'local'
-                          ? '新建本机同步'
-                          : '与 ' + scoped.name + ' 新建同步'}
+                          ? t(activity, 'newLocalSync')
+                          : t(activity, 'newSyncWith', { name: scoped.name })}
                     </span>
                   ) : (
-                    '新建第一个同步任务'
+                    t(activity, 'firstSync')
                   )}
                 </span>
               </button>
@@ -267,10 +273,10 @@ export function Desk({ route }: { route: Route }) {
           title={
             <>
               <Settings2 size={21} />
-              设置
+              {t(activity, 'settings')}
             </>
           }
-          label="设置"
+          label={t(activity, 'settings')}
           variant="drawer"
           className="preferences"
           onClose={close}

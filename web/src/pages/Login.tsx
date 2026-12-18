@@ -1,25 +1,31 @@
 import { motion } from 'motion/react'
 import { useState } from 'react'
-import { api, errorText, type SessionInfo } from '../api'
-import { ThemeButton, Bridge } from './Header'
+import { api, ApiError, errorText, type SessionInfo } from '../api'
+import { ThemeButton, LocaleButton, Bridge } from './Header'
 import { Button, Platform } from '../ui/controls'
 import { ArrowRight, LockKeyhole } from 'lucide-react'
+import { useT } from '../i18n'
+import { settings } from '../i18n/settings'
 
 export function Login({ session, onLoggedIn }: { session: SessionInfo; onLoggedIn: () => Promise<void> }) {
+  const t = useT()
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  const [failure, setFailure] = useState<unknown>(null)
+  const error = failure instanceof ApiError && failure.status === 401
+    ? t(settings, 'incorrectPassword')
+    : failure ? errorText(failure) : ''
   const [busy, setBusy] = useState(false)
   const [shake, setShake] = useState(0)
 
   const submit = async () => {
     if (!password || busy) return
     setBusy(true)
-    setError('')
+    setFailure(null)
     try {
       await api.login(password)
       await onLoggedIn()
     } catch (e) {
-      setError(errorText(e))
+      setFailure(e)
       setShake((n) => n + 1)
       setBusy(false)
     }
@@ -29,6 +35,7 @@ export function Login({ session, onLoggedIn }: { session: SessionInfo; onLoggedI
     <div className="login">
       <div className="login__theme">
         <ThemeButton />
+        <LocaleButton />
       </div>
       <motion.form
         className="login__card"
@@ -62,10 +69,10 @@ export function Login({ session, onLoggedIn }: { session: SessionInfo; onLoggedI
                 type="password"
                 autoFocus
                 autoComplete="current-password"
-                placeholder="访问密码"
+                placeholder={t(settings, 'accessPassword')}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                aria-label="访问密码"
+                aria-label={t(settings, 'accessPassword')}
               />
               <Button
                 type="submit"
@@ -73,15 +80,15 @@ export function Login({ session, onLoggedIn }: { session: SessionInfo; onLoggedI
                 icon={ArrowRight}
                 busy={busy}
                 disabled={!password}
-                aria-label="登录"
+                aria-label={t(settings, 'signIn')}
               />
             </motion.div>
             <p className={`login__note ${error ? 'is-error' : ''}`}>
-              {error || '登录有效期为 30 天，服务重启后需重新登录'}
+              {error || t(settings, 'loginNote')}
             </p>
           </>
         ) : (
-          <p className="login__note">请先在 Windows 上打开 bothside，设置访问密码</p>
+          <p className="login__note">{t(settings, 'setPasswordFirst')}</p>
         )}
       </motion.form>
     </div>

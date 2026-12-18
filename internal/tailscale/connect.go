@@ -1,6 +1,7 @@
 package tailscale
 
 import (
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/proc"
 	"context"
@@ -35,7 +36,7 @@ func Connect(ctx context.Context, open func(string) error) error {
 		return err
 	}
 	if status != nil {
-		return errors.New("连接未完成，请在本机 Tailscale 客户端检查登录状态")
+		return errors.New(i18n.T(ctx, "连接未完成，请在本机 Tailscale 客户端检查登录状态", "Connection incomplete. Check that you’re signed in to Tailscale on this PC."))
 	}
 	return nil
 }
@@ -48,16 +49,16 @@ func readLogin(ctx context.Context, r io.Reader, open func(string) error) error 
 			return nil
 		}
 		if err != nil || result.Error != "" {
-			return errors.New("连接失败，请在 Tailscale 客户端检查登录状态")
+			return errors.New(i18n.T(ctx, "连接失败，请在 Tailscale 客户端检查登录状态", "Connection failed. Check that you’re signed in to Tailscale."))
 		}
 		if result.AuthURL != "" {
 			u, e := url.Parse(result.AuthURL)
 			if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || open == nil {
-				return errors.New("请在本机 Tailscale 客户端完成登录")
+				return errors.New(i18n.T(ctx, "请在本机 Tailscale 客户端完成登录", "Finish signing in to Tailscale on this PC."))
 			}
-			ops.From(ctx).Step("在本机浏览器完成 Tailscale 登录")
+			ops.From(ctx).Step(i18n.T(ctx, "在本机浏览器完成 Tailscale 登录", "Finish signing in to Tailscale in your browser on this PC."))
 			if open(u.String()) != nil {
-				return errors.New("无法打开浏览器，请在 Tailscale 客户端登录")
+				return errors.New(i18n.T(ctx, "无法打开浏览器，请在 Tailscale 客户端登录", "Could not open the browser. Sign in through the Tailscale app."))
 			}
 		}
 	}

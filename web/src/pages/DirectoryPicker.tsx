@@ -33,6 +33,9 @@ type SwitchEndpoint = (slot: Slot, device?: Device) => void
 import { IconButton, Platform, Menu } from '../ui/controls'
 import { association, type Explorer } from './useExplorer'
 import { spring } from './art'
+import { useT } from '../i18n'
+import { common } from '../i18n/common'
+import { syncs } from '../i18n/syncs'
 
 type ExplorerProps = { model: Explorer; other: Explorer; active: boolean; activate: () => void }
 function inputKeys(e: KeyboardEvent<HTMLInputElement>, model: Explorer) {
@@ -48,6 +51,7 @@ function inputKeys(e: KeyboardEvent<HTMLInputElement>, model: Explorer) {
   }
 }
 function InlineEdit({ model }: { model: Explorer }) {
+  const t = useT()
   const { label, draft, mode, busy } = model
   const create = mode === 'mkdir'
   const input = useRef<HTMLInputElement>(null)
@@ -62,10 +66,10 @@ function InlineEdit({ model }: { model: Explorer }) {
         ref={input}
         spellCheck={false}
         autoComplete="off"
-        aria-label={label + (create ? ' 新文件夹名称' : ' 输入路径')}
+        aria-label={t(syncs, create ? 'ariaNewFolderName' : 'ariaEnterPath', { label })}
         placeholder={
           create
-            ? '新文件夹名称'
+            ? t(syncs, 'newFolderName')
             : model.side === 'windows'
               ? 'D:\\Work'
               : model.side === 'docker'
@@ -80,12 +84,12 @@ function InlineEdit({ model }: { model: Explorer }) {
       <IconButton
         icon={busy ? LoaderCircle : Check}
         className={busy ? 'loading' : ''}
-        label={label + (create ? ' 确认新建' : ' 前往路径')}
+        label={t(syncs, create ? 'ariaConfirmCreate' : 'ariaGoToPath', { label })}
         size={16}
         disabled={busy || !draft.trim()}
         onClick={model.confirm}
       />
-      <IconButton icon={X} label={label + ' 取消编辑'} size={15} disabled={busy} onClick={model.cancel} />
+      <IconButton icon={X} label={t(syncs, 'ariaCancelEdit', { label })} size={15} disabled={busy} onClick={model.cancel} />
     </div>
   )
 }
@@ -105,6 +109,7 @@ function Location({
   onDevice,
   stacked,
 }: Omit<ExplorerProps, 'other'> & { slot: Slot; onDevice: SwitchEndpoint; stacked: boolean }) {
+  const t = useT()
   const { shares, settings, session } = useData()
   const { label, side, picked } = m
   const clash = association(picked, m.device, shares)
@@ -144,7 +149,7 @@ function Location({
       )}
     </AnimatePresence>
   )
-  const pre = slot === 'alpha' ? '左侧' : '右侧'
+  const pre = t(syncs, slot === 'alpha' ? 'left' : 'right')
   const devices = settings?.devices.filter((d) => !d.external) ?? [m.device]
   return (
     <div
@@ -162,7 +167,7 @@ function Location({
       >
         <div className="pick-platform">
           <Menu
-            label={pre + '切换设备 · ' + host}
+            label={t(syncs, 'switchDevice', { side: pre, host })}
             icon={ChevronDown}
             size={15}
             className="endpoint-trigger"
@@ -171,7 +176,7 @@ function Location({
               ...devices.map((d) => ({
                 text: d.name,
                 leading: <Platform side={d.os} />,
-                detail: [osName[d.os], via[d.method], d.unchecked ? '待检测' : !d.online ? '离线' : '']
+                detail: [osName[d.os], via(d.method), d.unchecked ? t(syncs, 'unchecked') : !d.online ? t(syncs, 'offline') : '']
                   .filter(Boolean)
                   .join(' · '),
                 checked: d.id === m.device.id,
@@ -180,7 +185,7 @@ function Location({
               })),
               ...(session.remote
                 ? []
-                : [{ text: '添加连接', divider: true, icon: Plus, onPick: () => onDevice(slot) }]),
+                : [{ text: t(syncs, 'addConnection'), divider: true, icon: Plus, onPick: () => onDevice(slot) }]),
             ]}
           >
             <Platform side={side} size={side === 'mac' ? 18 : 16} />
@@ -188,15 +193,16 @@ function Location({
               {m.device.id === 'local' ? (
                 <>
                   <span className="on-desktop">{host}</span>
-                  <span className="on-mobile">本机</span>
+                  <span className="on-mobile">{t(syncs, 'thisPC')}</span>
                 </>
               ) : (
                 host
               )}
             </b>
-            <span className="pick-host ellipsis">{m.device.id === 'local' ? '本机' : label}</span>
+            <span className="pick-host ellipsis">{m.device.id === 'local' ? t(syncs, 'thisPC') : label}</span>
             <span className="change-device">
-              切换<span>设备</span>
+              {t(syncs, 'switchDeviceLead')}
+              <span>{t(syncs, 'device')}</span>
             </span>
           </Menu>
           {!stacked && indicator}
@@ -227,7 +233,7 @@ function Location({
                   type="button"
                   className="chosen-path"
                   aria-pressed={active}
-                  aria-label={pre + ' · ' + (picked || '选择文件夹')}
+                  aria-label={t(syncs, 'ariaPath', { side: pre, text: picked || t(syncs, 'chooseFolder') })}
                   title={picked || label + ' · ' + host}
                   onClick={pickPanel}
                   disabled={m.busy && active}
@@ -252,15 +258,15 @@ function Location({
                         </bdi>
                       ) : (
                         <>
-                          <span className="on-desktop">选择或粘贴路径</span>
-                          <span className="on-mobile">选择文件夹</span>
+                          <span className="on-desktop">{t(syncs, 'chooseOrPastePath')}</span>
+                          <span className="on-mobile">{t(syncs, 'chooseFolder')}</span>
                         </>
                       )}
                     </motion.span>
                   </AnimatePresence>
                 </button>
                 <IconButton
-                  label={label + ' 编辑路径'}
+                  label={t(syncs, 'ariaEditPath', { label })}
                   icon={Pencil}
                   className="edit-location"
                   size={14}
@@ -296,12 +302,13 @@ export function LocationPair({
   mode: Mode
   swap: () => void
 }) {
+  const t = useT()
   const count = Number(!!left.picked) + Number(!!right.picked)
   const stacked = useSyncExternalStore(trackSize, isCompact)
   const current = side === 'alpha' ? left : right
   return (
     <>
-      <div className="address-pair" aria-label="同步路径" data-count={count} data-linked={ready}>
+      <div className="address-pair" aria-label={t(syncs, 'syncPaths')} data-count={count} data-linked={ready}>
         <Location
           slot="alpha"
           stacked={stacked}
@@ -322,8 +329,8 @@ export function LocationPair({
           type="button"
           className="pair-knot"
           onClick={swap}
-          aria-label="交换两端"
-          title="交换两端"
+          aria-label={t(syncs, 'swapSides')}
+          title={t(syncs, 'swapSides')}
           disabled={left.busy || right.busy || left.inEditor || right.inEditor}
         >
           <motion.span
@@ -360,6 +367,7 @@ export function LocationPair({
 }
 
 function Trail({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>) {
+  const t = useT()
   const { mode, label, busy } = m
   const crumbs = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
@@ -372,9 +380,9 @@ function Trail({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>) {
         <Search size={16} />
         <input
           autoFocus
-          aria-label={label + ' 筛选文件夹'}
+          aria-label={t(syncs, 'ariaFilterFolders', { label })}
           value={m.draft}
-          placeholder="筛选文件夹"
+          placeholder={t(syncs, 'filterFolders')}
           onChange={(e) => m.change(e.target.value)}
           onKeyDown={(e) => {
             inputKeys(e, m)
@@ -388,20 +396,20 @@ function Trail({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>) {
             }
           }}
         />
-        <IconButton label={label + ' 关闭搜索'} icon={X} onClick={m.cancel} size={16} />
+        <IconButton label={t(syncs, 'ariaCloseSearch', { label })} icon={X} onClick={m.cancel} size={16} />
       </div>
     )
   return (
     <div className="pick-tools">
       <HistoryButtons model={m} />
       <IconButton
-        label={label + ' 上一级'}
+        label={t(syncs, 'ariaUp', { label })}
         icon={ArrowUp}
         size={16}
         disabled={!m.canParent || busy}
         onClick={() => m.up(true)}
       />
-      <nav ref={crumbs} className="pick-crumbs" aria-label={label + ' 路径'}>
+      <nav ref={crumbs} className="pick-crumbs" aria-label={t(syncs, 'ariaPathTrail', { label })}>
         {m.trail.map((c, i) => {
           const last = i === m.trail.length - 1
           return (
@@ -412,7 +420,7 @@ function Trail({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>) {
                 disabled={busy}
                 onClick={() => (last ? m.useCurrent() : m.visitPath(c.path, 'up', true))}
                 aria-current={last ? 'location' : undefined}
-                title={last && c.path ? '选用 ' + c.path : c.path || c.name}
+                title={last && c.path ? t(syncs, 'usePath', { path: c.path }) : c.path || c.name}
               >
                 {c.name}
               </button>
@@ -424,14 +432,20 @@ function Trail({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>) {
         <IconButton
           icon={m.hidden ? EyeOff : Eye}
           size={16}
-          label={label + (m.hidden ? ' 隐藏特殊目录' : ' 显示隐藏项')}
+          label={t(syncs, m.hidden ? 'ariaHideSpecial' : 'ariaShowHidden', { label })}
           onClick={m.showHidden}
           disabled={busy}
         />
       )}
-      <IconButton label={label + ' 搜索'} icon={Search} size={16} disabled={busy} onClick={() => m.edit('filter')} />
       <IconButton
-        label={label + ' 新建文件夹'}
+        label={t(syncs, 'ariaSearch', { label })}
+        icon={Search}
+        size={16}
+        disabled={busy}
+        onClick={() => m.edit('filter')}
+      />
+      <IconButton
+        label={t(syncs, 'ariaNewFolder', { label })}
         icon={FolderPlus}
         size={17}
         onClick={() => m.mkdir(other.picked)}
@@ -466,6 +480,7 @@ function treeRows(m: Explorer) {
 }
 
 function FolderTree({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>) {
+  const t = useT()
   const { shares } = useData()
   const box = useRef<HTMLDivElement>(null)
   const visit = m.visit!
@@ -541,7 +556,13 @@ function FolderTree({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>)
   }, [])
 
   return (
-    <motion.div layoutScroll className="dir-scroll" tabIndex={-1} ref={box} aria-label={m.label + ' 目录内容'}>
+    <motion.div
+      layoutScroll
+      className="dir-scroll"
+      tabIndex={-1}
+      ref={box}
+      aria-label={t(syncs, 'ariaFolderContents', { label: m.label })}
+    >
       {inserting && currentIndex === -1 && input}
       {rows.map(({ item: f, level, isAncestor, isCurrent, hasChildren }) => {
         const overlap = association(f.path, m.device, shares)
@@ -549,7 +570,8 @@ function FolderTree({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>)
         const same = !!match && !overlap && !chosen && f.name.toLowerCase() === match
         const expanded = isAncestor || (isCurrent && !m.folded)
         const Icon = drives || /^[a-z]:$/i.test(f.name) ? HardDrive : expanded ? FolderOpen : Folder
-        const info = overlap?.label === '已同步' ? '已同步' : same ? '同名' : ''
+        const synced = overlap?.kind === 'synced'
+        const info = synced ? t(syncs, 'synced') : same ? t(syncs, 'sameName') : ''
         const depth = Math.min(level, 4)
         return (
           <motion.div
@@ -581,7 +603,11 @@ function FolderTree({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>)
                 }
                 void m.visitPath(f.path, isAncestor ? 'up' : 'open', true)
               }}
-              aria-label={'进入 ' + m.label + ' ' + f.name + (info ? ' ' + info : '')}
+              aria-label={
+                info
+                  ? t(syncs, synced ? 'enterFolderSynced' : 'enterFolderSame', { label: m.label, name: f.name })
+                  : t(syncs, 'enterFolder', { label: m.label, name: f.name })
+              }
               aria-current={chosen ? 'location' : undefined}
               aria-expanded={hasChildren ? expanded : undefined}
               title={overlap?.reason || f.path}
@@ -609,12 +635,12 @@ function FolderTree({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>)
           {query ? (
             <>
               <Search size={22} />
-              <span>没有匹配的文件夹</span>
+              <span>{t(syncs, 'noMatchingFolders')}</span>
             </>
           ) : (
             <>
               <FolderOpen size={27} />
-              <span>{drives ? '没有可用磁盘' : '没有子文件夹'}</span>
+              <span>{t(syncs, drives ? 'noDrives' : 'noSubfolders')}</span>
             </>
           )}
         </div>
@@ -624,6 +650,7 @@ function FolderTree({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>)
 }
 
 export function DirectoryPicker({ model: m, other, active, activate }: ExplorerProps) {
+  const t = useT()
   const { shares } = useData()
   const reduce = useReducedMotion()
 
@@ -677,7 +704,7 @@ export function DirectoryPicker({ model: m, other, active, activate }: ExplorerP
     <section
       className={'picker-pane ' + m.side}
       aria-busy={m.busy}
-      aria-label={m.label + ' 文件夹'}
+      aria-label={t(syncs, 'ariaFolders', { label: m.label })}
       data-active={active}
       onPointerDown={activate}
       onFocusCapture={activate}
@@ -717,10 +744,10 @@ export function DirectoryPicker({ model: m, other, active, activate }: ExplorerP
           {m.error &&
             (!m.visit ? (
               <button type="button" onClick={m.reset}>
-                重试
+                {t(common, 'retry')}
               </button>
             ) : (
-              <IconButton label="关闭提示" size={14} icon={X} onClick={m.dismissError} />
+              <IconButton label={t(common, 'closeNotice')} size={14} icon={X} onClick={m.dismissError} />
             ))}
         </div>
       ) : null}
@@ -729,17 +756,18 @@ export function DirectoryPicker({ model: m, other, active, activate }: ExplorerP
 }
 
 export function HistoryButtons({ model: m }: { model: Explorer }) {
+  const t = useT()
   return (
     <div className="pick-history">
       <IconButton
-        label={m.label + ' 后退'}
+        label={t(syncs, 'ariaBack', { label: m.label })}
         icon={ArrowLeft}
         size={15}
         disabled={m.busy || !m.canBack}
         onClick={() => m.history(-1, true)}
       />
       <IconButton
-        label={m.label + ' 前进'}
+        label={t(syncs, 'ariaForward', { label: m.label })}
         icon={ArrowRight}
         size={15}
         disabled={m.busy || !m.canForward}

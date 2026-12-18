@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"bothside/internal/i18n"
 )
 
 // Status 是操作的状态。
@@ -80,6 +82,7 @@ type Op struct {
 	id     string
 	kind   string
 	title  string
+	lang   i18n.Lang // 开始这个操作的页面所用的语言
 	mgr    *Manager
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -258,7 +261,7 @@ func (o *Op) finish(result any, err error, ctxErr error) {
 		}
 	case ctxErr != nil && errors.Is(err, context.Canceled):
 		o.status = Canceled
-		o.err = "操作已取消"
+		o.err = o.lang.T("操作已取消", "Operation canceled")
 		o.finishRunningStep(StepCanceled, now)
 	default:
 		o.status = Failed
@@ -297,6 +300,12 @@ type Func func(ctx context.Context, op *Op) (result any, err error)
 // Start 在后台开始一个操作，立即返回。kind 是操作的类别（比如 wizard、share），
 // timeout 是最长执行时间。
 func (m *Manager) Start(kind, title string, timeout time.Duration, fn Func) *Op {
+	return m.StartIn(context.Background(), kind, title, timeout, fn)
+}
+
+// StartIn 和 Start 相同，操作里的说明文字使用 ctx 所带的语言（没有时是中文）。
+func (m *Manager) StartIn(ctx context.Context, kind, title string, timeout time.Duration, fn Func) *Op {
+	lang := i18n.From(ctx)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	m.mu.Lock()
 	m.seq++
@@ -304,6 +313,7 @@ func (m *Manager) Start(kind, title string, timeout time.Duration, fn Func) *Op 
 		id:        fmt.Sprintf("op%d-%d", time.Now().Unix(), m.seq),
 		kind:      kind,
 		title:     title,
+		lang:      lang,
 		mgr:       m,
 		cancel:    cancel,
 		done:      make(chan struct{}),
@@ -324,10 +334,10 @@ func (m *Manager) Start(kind, title string, timeout time.Duration, fn Func) *Op 
 		func() {
 			defer func() {
 				if p := recover(); p != nil {
-					err = fmt.Errorf("内部错误：%v", p)
+					err = fmt.Errorf("%s: %v", lang.T("内部错误", "Internal error"), p)
 				}
 			}()
-			result, err = fn(With(ctx, op), op)
+			result, err = fn(i18n.With(With(ctx, op), lang), op)
 		}()
 		op.finish(result, err, ctx.Err())
 		m.logFinished(op)

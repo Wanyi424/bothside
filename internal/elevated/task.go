@@ -5,8 +5,13 @@
 // 这样所有管理员操作只弹一次确认框。
 package elevated
 
+import "bothside/internal/i18n"
+
 // Task 是要以管理员身份执行的操作。没有设置的项不执行。
 type Task struct {
+	// Lang 是发起操作的页面所用的语言，管理员过程里的步骤名称和说明都用它。
+	Lang i18n.Lang `json:"lang,omitempty"`
+
 	// UserSID、UserHome 是发起操作的原用户。管理员进程用它判断原用户是不是管理员：
 	// 以管理员身份运行后仍是同一个账户，说明原用户就在管理员组里。
 	UserSID  string `json:"userSid"`

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"bothside/internal/i18n"
 )
 
 func TestOpenMissingFileReturnsDefaults(t *testing.T) {
@@ -22,6 +24,54 @@ func TestOpenMissingFileReturnsDefaults(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Error("打开时不应创建配置文件")
+	}
+}
+
+func TestTrayLanguagePreference(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	store, _, err := Open(path)
+	if err != nil || store.Get().TrayLanguage != "" {
+		t.Fatalf("首次使用应跟随 Windows：%v", err)
+	}
+	if err := store.Update(func(c *Config) {
+		c.Panel.Port = 28280
+		c.Shares = []Share{{Name: "Docs"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range []i18n.Lang{i18n.En, i18n.Zh, ""} {
+		if err := store.UpdateWithLang(i18n.En, func(c *Config) { c.TrayLanguage = language }); err != nil {
+			t.Fatal(err)
+		}
+		reopened, _, err := OpenWithLang(path, i18n.Zh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := reopened.Get()
+		if got.TrayLanguage != language || got.Panel.Port != 28280 || len(got.Shares) != 1 || got.Shares[0].Name != "Docs" {
+			t.Fatalf("切换托盘语言后配置有误：%+v", got)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(data), "tray_language") {
+		t.Fatalf("跟随 Windows 时不保存语言覆盖值：%v", err)
+	}
+}
+
+func TestOpenWithLangErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	for _, tc := range []struct{ yaml, en, zh string }{
+		{"panel: [", "Could not parse", "格式错误"},
+		{"panel:\n  port: 70000\n", "port 70000 is invalid", "端口 70000 无效"},
+	} {
+		if err := os.WriteFile(path, []byte(tc.yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for lang, want := range map[i18n.Lang]string{i18n.En: tc.en, i18n.Zh: tc.zh} {
+			if _, _, err := OpenWithLang(path, lang); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: want %q, got %v", lang, want, err)
+			}
+		}
 	}
 }
 

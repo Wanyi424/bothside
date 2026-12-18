@@ -13,6 +13,12 @@
         document.documentElement.classList.toggle('dark', dark)
         document.documentElement.dataset.theme = dark ? 'dark' : 'light'
       } catch (e) {}
+      // 界面语言保存在 bothside.locale，打开时先写进 <html lang>，避免先闪一下另一种语言。
+      try {
+        var l = localStorage.getItem('bothside.locale')
+        var en = l === 'en' || (!l && (navigator.language || '').toLowerCase().startsWith('en'))
+        document.documentElement.lang = en ? 'en' : 'zh-CN'
+      } catch (e) {}
     </script>
   </head>
   <body>

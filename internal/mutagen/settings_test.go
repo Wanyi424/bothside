@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"bothside/internal/i18n"
 )
 
 func TestUnsupportedSettings(t *testing.T) {
@@ -13,7 +15,7 @@ func TestUnsupportedSettings(t *testing.T) {
 	  "beta":{"protocol":"ssh","host":"mac-dev","path":"/x","connected":false},
 	  "mode":"two-way-safe","ignore":{"vcs":true,"paths":["*.tmp"]},"symlink":{},"watch":{},"permissions":{},"compression":{},
 	  "name":"t","labels":{"k":"v"},"paused":false,"status":"watching"}]`
-	list, err := parseList([]byte(plain))
+	list, err := parseList([]byte(plain), i18n.Zh)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +28,7 @@ func TestUnsupportedSettings(t *testing.T) {
 	  "beta":{"protocol":"ssh","host":"h","path":"/x","environment":{"A":"1"}},
 	  "mode":"two-way-safe","ignore":{"syntax":"docker"},"permissions":{"defaultFileMode":420},"probeMode":"assume",
 	  "status":"watching"}]`
-	list, err = parseList([]byte(custom))
+	list, err = parseList([]byte(custom), i18n.Zh)
 	if err != nil {
 		t.Fatal(err)
 	}

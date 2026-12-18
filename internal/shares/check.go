@@ -9,29 +9,31 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"bothside/internal/i18n"
 )
 
 // CheckName 检查共享目录名称。规则和 Mutagen 一致：以字母（包括汉字）开头，
 // 只能包含字母、汉字、数字和短横线；不能是 UUID 格式，不能是 defaults。
-func CheckName(name string) error {
+func CheckName(name string, lang i18n.Lang) error {
 	if name == "" {
-		return errors.New("请填写名称")
+		return errors.New(lang.T("请填写名称", "Enter a task name."))
 	}
 	for i, r := range name {
 		switch {
 		case unicode.IsLetter(r):
 		case i == 0:
-			return errors.New("名称必须以字母或汉字开头")
+			return errors.New(lang.T("名称必须以字母或汉字开头", "Start the task name with a letter."))
 		case unicode.IsNumber(r), r == '-':
 		default:
-			return fmt.Errorf("名称里不能有\"%c\"，只能使用字母、汉字、数字和短横线", r)
+			return fmt.Errorf(lang.T("名称里不能有\"%c\"，只能使用字母、汉字、数字和短横线", "“%c” isn’t allowed. Use only letters, numbers, and hyphens."), r)
 		}
 	}
 	if uuidPattern.MatchString(name) {
-		return errors.New("名称不能是 UUID 格式")
+		return errors.New(lang.T("名称不能是 UUID 格式", "A task name cannot be a UUID."))
 	}
 	if name == "defaults" {
-		return errors.New("名称不能是 defaults")
+		return errors.New(lang.T("名称不能是 defaults", "“defaults” is reserved. Choose another task name."))
 	}
 	return nil
 }

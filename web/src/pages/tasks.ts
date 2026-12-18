@@ -2,6 +2,7 @@ import type { SessionView, OpSummary, OpStatus, OpSnapshot, OpLine } from '../ap
 import { formatClock, formatDuration } from '../format'
 import { batches, percentage, transferKey, type Batch, type FileEvent, type Receiver } from '../transfers'
 import { displayName, shareKey } from '../status'
+import { define, tr } from '../i18n'
 
 export type State = OpStatus | 'paused' | 'recorded'
 export type TransferGroup = { receiver: Receiver; stage?: Batch; rows: FileEvent[] }
@@ -15,14 +16,30 @@ export type Task = {
   batch?: TransferGroup
   op?: OpSummary
 }
-export const label: Record<State, string> = {
-  running: '进行中',
-  failed: '失败',
-  succeeded: '已完成',
-  paused: '已暂停',
-  canceled: '已取消',
-  recorded: '本页记录',
+const text = define({
+  running: ['进行中', 'In progress'],
+  failed: ['失败', 'Failed'],
+  succeeded: ['已完成', 'Done'],
+  paused: ['已暂停', 'Paused'],
+  canceled: ['已取消', 'Canceled'],
+  recorded: ['本页记录', 'Since opening this page'],
+  current: ['当前任务', 'Current task'],
+  pageTransfer: ['本页传输', 'Recent transfers'],
+  today: ['今天', 'Today'],
+  yesterday: ['昨天', 'Yesterday'],
+  day: ['{month}月{day}日', '{month}/{day}'],
+  underMs: ['< 1 毫秒', '< 1 ms'],
+  ms: ['{n} 毫秒', '{n} ms'],
+})
+const labels: Record<State, keyof typeof text> = {
+  running: 'running',
+  failed: 'failed',
+  succeeded: 'succeeded',
+  paused: 'paused',
+  canceled: 'canceled',
+  recorded: 'recorded',
 }
+export const label = (state: State) => tr(text, labels[state])
 export const pct = (b: Batch) => percentage(b.receivedFiles, b.expectedFiles)
 
 // 活动摘要与文件传输分开接收。快照消失后只显示已观察到的记录，不推断任务成功或失败。
@@ -72,20 +89,20 @@ export function getTasks(shares: SessionView[], ops: OpSummary[], files: Map<str
 }
 
 export const timeGroup = (t: Task) => {
-  if (t.status === 'running') return '当前任务'
-  if (t.batch) return '本页传输'
+  if (t.status === 'running') return tr(text, 'current')
+  if (t.batch) return tr(text, 'pageTransfer')
   const before = new Date(t.startedAt)
   const today = new Date()
-  if (before.toDateString() === today.toDateString()) return '今天'
+  if (before.toDateString() === today.toDateString()) return tr(text, 'today')
   today.setDate(today.getDate() - 1)
-  if (before.toDateString() === today.toDateString()) return '昨天'
-  return before.getMonth() + 1 + '月' + before.getDate() + '日'
+  if (before.toDateString() === today.toDateString()) return tr(text, 'yesterday')
+  return tr(text, 'day', { month: before.getMonth() + 1, day: before.getDate() })
 }
 export function duration(begin: string, end?: string, now = Date.now()) {
   return Math.max(0, (end ? Date.parse(end) : now) - Date.parse(begin))
 }
 export function timeCost(ms: number) {
-  return ms === 0 ? '< 1 毫秒' : ms < 100 ? Math.round(ms) + ' 毫秒' : formatDuration(ms)
+  return ms === 0 ? tr(text, 'underMs') : ms < 100 ? tr(text, 'ms', { n: Math.round(ms) }) : formatDuration(ms)
 }
 
 export function stepOf(op: OpSnapshot, line: OpLine) {

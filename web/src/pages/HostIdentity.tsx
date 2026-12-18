@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { KeyRound, RefreshCw } from 'lucide-react'
 import { api, errorText } from '../api'
 import { Button } from '../ui/controls'
+import { useT } from '../i18n'
+import { connections } from '../i18n/connections'
 
 // 只在用户点读取后连接主机。地址或端口变化时父组件会更换 key 并清空已确认的指纹。
 export function HostIdentity({
@@ -15,6 +17,7 @@ export function HostIdentity({
   value: string
   accept: (v: string) => void
 }) {
+  const t = useT()
   const [fingerprint, setFingerprint] = useState('')
   const [pending, busy] = useState(false)
   const [error, setError] = useState('')
@@ -39,7 +42,7 @@ export function HostIdentity({
   return (
     <div className="host-identity">
       <Button kind="text" icon={fingerprint ? RefreshCw : KeyRound} busy={pending} small onClick={read}>
-        {fingerprint ? '重新读取' : '读取主机指纹'}
+        {t(connections, fingerprint ? 'readAgain' : 'readFingerprint')}
       </Button>
       {fingerprint && (
         <label className="host-trust">
@@ -49,7 +52,8 @@ export function HostIdentity({
             onChange={(e) => accept(e.target.checked ? fingerprint : '')}
           />
           <span>
-            已与远端核对主机指纹<code>{fingerprint}</code>
+            {t(connections, 'fingerprintVerified')}
+            <code>{fingerprint}</code>
           </span>
         </label>
       )}

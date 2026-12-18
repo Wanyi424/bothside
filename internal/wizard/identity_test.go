@@ -2,6 +2,7 @@ package wizard
 
 import (
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/system"
 	"context"
 	"crypto/ed25519"
@@ -116,12 +117,12 @@ func TestConfirmBeforeAuthorization(t *testing.T) {
 			t.Fatal("invalid SSH entry", name, err)
 		}
 	}
-	if err := trustHost(filepath.Join(home, ".ssh", "known_hosts"), server.Addr().String(), signer.PublicKey()); err != nil {
+	if err := trustHost(filepath.Join(home, ".ssh", "known_hosts"), server.Addr().String(), signer.PublicKey(), i18n.Zh); err != nil {
 		t.Fatal(err)
 	}
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	changed, _ := ssh.NewPublicKey(pub)
-	if err := trustHost(filepath.Join(home, ".ssh", "known_hosts"), server.Addr().String(), changed); err == nil {
+	if err := trustHost(filepath.Join(home, ".ssh", "known_hosts"), server.Addr().String(), changed, i18n.Zh); err == nil {
 		t.Fatal("replaced known identity")
 	}
 }

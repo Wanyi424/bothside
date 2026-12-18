@@ -2,6 +2,7 @@ package server
 
 import (
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/remote"
 	"bothside/internal/shares"
 	"context"
@@ -24,14 +25,14 @@ func (s *Server) folderDevice(w http.ResponseWriter, r *http.Request, dir string
 	d, ok := s.opts.Store.Get().Device(id)
 	if !ok {
 		if id == config.LegacyMacID && s.opts.Files.SSH == nil {
-			writeError(w, 503, "未配置 Mac 连接或 OpenSSH 客户端")
+			writeErr(w, r, 503, "未配置 Mac 连接或 OpenSSH 客户端", "Set up a Mac connection and install the OpenSSH client first.")
 		} else {
-			writeError(w, 404, "找不到这个连接")
+			writeErr(w, r, 404, "找不到这个连接", "This connection could not be found")
 		}
 		return d, false
 	}
 	if dir != "" && (strings.ContainsRune(dir, 0) || d.Method == "local" && !shares.IsWindowsAbs(shares.CleanWindowsPath(dir)) || d.Method != "local" && !strings.HasPrefix(dir, "/")) {
-		writeError(w, 400, "请选择设备上的绝对路径")
+		writeErr(w, r, 400, "请选择设备上的绝对路径", "Enter an absolute path on the device.")
 		return d, false
 	}
 	return d, true
@@ -65,7 +66,7 @@ func (s *Server) handleMkdir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Parent == "" {
-		writeError(w, 400, "请选择父目录")
+		writeErr(w, r, 400, "请选择父目录", "Choose a parent folder")
 		return
 	}
 	d, ok := s.folderDevice(w, r, req.Parent)
@@ -92,19 +93,19 @@ func (s *Server) handleOpenWindows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isRemote(r) {
-		writeError(w, http.StatusForbidden, "只能在 Windows 本机上打开文件夹")
+		writeErr(w, r, http.StatusForbidden, "只能在 Windows 本机上打开文件夹", "Open folders from the Windows PC running bothside.")
 		return
 	}
 	if s.opts.System == nil {
-		writeError(w, http.StatusServiceUnavailable, "当前系统不支持")
+		writeErr(w, r, http.StatusServiceUnavailable, "当前系统不支持", "Not supported on this system")
 		return
 	}
 	if !shares.IsWindowsAbs(req.Path) {
-		writeError(w, 400, "请选择本机文件夹")
+		writeErr(w, r, 400, "请选择本机文件夹", "Choose a folder on this computer")
 		return
 	}
-	if exists, _, err := remote.LocalFolderState(req.Path); err != nil || !exists {
-		writeError(w, http.StatusBadRequest, "文件夹不存在："+req.Path)
+	if exists, _, err := remote.LocalFolderState(req.Path, i18n.From(r.Context())); err != nil || !exists {
+		writeError(w, http.StatusBadRequest, i18n.T(r.Context(), "文件夹不存在：", "Folder does not exist: ")+req.Path)
 		return
 	}
 	if err := s.opts.System.OpenFolder(req.Path); err != nil {

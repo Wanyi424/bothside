@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"bothside/internal/elevated"
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/system"
 	"bothside/internal/winsys"
@@ -33,13 +34,13 @@ func (windowsSystem) Firewall(ctx context.Context) (system.Firewall, error) {
 		name string
 		dest *system.FirewallRule
 	}{{"OpenSSH-Server-In-TCP", &fw.SSH}, {"bothside-panel", &fw.Panel}} {
-		ops.From(ctx).Log(ops.KindCommand, `读取注册表 HKLM\`+winsys.FirewallRulesKey+` 中的 `+r.name)
+		ops.From(ctx).Log(ops.KindCommand, i18n.F(ctx, `读取注册表 HKLM\%s 中的 %s`, `Read HKLM\%s · %s`, winsys.FirewallRulesKey, r.name))
 		raw, ok, err := winsys.ReadFirewallRule(r.name)
 		if err != nil {
-			return fw, fmt.Errorf("读取防火墙规则 %s 失败：%w", r.name, err)
+			return fw, fmt.Errorf(i18n.T(ctx, "读取防火墙规则 %s 失败：%w", "Could not read firewall rule %s: %w"), r.name, err)
 		}
 		if !ok {
-			ops.From(ctx).Log(ops.KindStdout, "（没有这条规则）")
+			ops.From(ctx).Log(ops.KindStdout, i18n.T(ctx, "（没有这条规则）", "(Rule not found)"))
 			continue
 		}
 		ops.From(ctx).Log(ops.KindStdout, raw)

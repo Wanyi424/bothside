@@ -17,6 +17,8 @@ import { baseName, formatAgo, formatSize, formatTime } from '../format'
 import { useNow } from '../hooks'
 import { direction, fullPath, percentage, sameFile, type FileEvent } from '../transfers'
 import { Copy, Dialog, Platform } from '../ui/controls'
+import { useT } from '../i18n'
+import { activity } from '../i18n/activity'
 import { glide, spring } from './art'
 
 export function FileMark({ path }: { path: string }) {
@@ -49,6 +51,7 @@ export function FileMark({ path }: { path: string }) {
 }
 
 export function FilePaths({ v, path }: { v: SessionView; path: string }) {
+  const t = useT()
   return (
     <>
       {[v.alpha, v.beta].map((side, i) => {
@@ -57,7 +60,7 @@ export function FilePaths({ v, path }: { v: SessionView; path: string }) {
           <div className="file-location" key={i}>
             <Platform side={side.os} />
             <code>{full}</code>
-            <Copy value={full} label={'复制 ' + side.label + ' 文件路径'} />
+            <Copy value={full} label={t(activity, 'copyPath', { name: side.label })} />
           </div>
         )
       })}
@@ -73,6 +76,7 @@ export function sizeText(f: FileEvent, live: boolean) {
 }
 
 function FileInfo({ v, file, close }: { v: SessionView; file: FileEvent; close: () => void }) {
+  const t = useT()
   const live = isCurrent(v, file)
   const { from, to } = direction(v, file.receiver)
   return (
@@ -90,7 +94,7 @@ function FileInfo({ v, file, close }: { v: SessionView; file: FileEvent; close: 
         <div className="file-summary">
           <span>
             {live ? <LoaderCircle className="spin" size={15} /> : <Clock3 size={15} />}
-            {live ? '正在接收' : formatTime(file.seen)}
+            {live ? t(activity, 'receiving') : formatTime(file.seen)}
           </span>
           <span>
             {from.label} <ArrowRight size={14} /> {to.label}
@@ -104,6 +108,7 @@ function FileInfo({ v, file, close }: { v: SessionView; file: FileEvent; close: 
 }
 
 export function Recent({ v, rows, more }: { v: SessionView; rows: FileEvent[]; more: boolean }) {
+  const t = useT()
   const [file, setFile] = useState<FileEvent | null>(null)
   const [held, hold] = useState<FileEvent[] | null>(null)
   const now = useNow(!!rows.length, 5000)
@@ -112,7 +117,7 @@ export function Recent({ v, rows, more }: { v: SessionView; rows: FileEvent[]; m
     return (
       <div className="empty-feed">
         <Clock3 size={20} />
-        <span>本页打开后暂无传输记录</span>
+        <span>{t(activity, 'noTransfers')}</span>
       </div>
     )
   return (
@@ -146,7 +151,7 @@ export function Recent({ v, rows, more }: { v: SessionView; rows: FileEvent[]; m
               <span className="file-title ellipsis" title={f.path}>
                 {baseName(f.path)}
               </span>
-              <span className="file-direction" aria-label={from.label + ' 到 ' + to.label}>
+              <span className="file-direction" aria-label={t(activity, 'fromTo', { from: from.label, to: to.label })}>
                 <Platform size={13} side={from.os} />
                 <ArrowRight size={13} />
                 <Platform size={13} side={to.os} />
@@ -156,7 +161,7 @@ export function Recent({ v, rows, more }: { v: SessionView; rows: FileEvent[]; m
                 {live
                   ? f.expectedSize
                     ? percentage(f.receivedSize, f.expectedSize) + '%'
-                    : '接收中'
+                    : t(activity, 'receivingShort')
                   : formatAgo(f.seen, now)}
               </time>
               <ChevronRight size={14} />

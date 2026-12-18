@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/winsys"
 )
@@ -45,25 +46,28 @@ func Execute(ctx context.Context, task Task) (Result, error) {
 	<-followed
 	if err != nil {
 		if errors.Is(err, winsys.ErrElevationCanceled) {
+			if i18n.From(ctx) == i18n.En {
+				return Result{}, errors.New("Administrator approval canceled. The task did not run.")
+			}
 			return Result{}, err
 		}
 		// 进程以非零退出时也可能已经写了结果，先尝试读取。
-		if r, readErr := readResult(taskFile); readErr == nil {
+		if r, readErr := readResult(taskFile, i18n.From(ctx)); readErr == nil {
 			return r, nil
 		}
-		return Result{}, fmt.Errorf("管理员操作没有完成：%w", err)
+		return Result{}, fmt.Errorf(i18n.T(ctx, "管理员操作没有完成：%w", "The administrator task did not finish: %w"), err)
 	}
-	return readResult(taskFile)
+	return readResult(taskFile, i18n.From(ctx))
 }
 
-func readResult(taskFile string) (Result, error) {
+func readResult(taskFile string, lang i18n.Lang) (Result, error) {
 	data, err := os.ReadFile(resultFile(taskFile))
 	if err != nil {
-		return Result{}, fmt.Errorf("读取管理员操作的结果失败：%w", err)
+		return Result{}, fmt.Errorf(lang.T("读取管理员操作的结果失败：%w", "Could not read the result of the administrator task: %w"), err)
 	}
 	var r Result
 	if err := json.Unmarshal(data, &r); err != nil {
-		return Result{}, fmt.Errorf("管理员操作的结果格式不对：%w", err)
+		return Result{}, fmt.Errorf(lang.T("管理员操作的结果格式不对：%w", "Invalid response from the administrator process: %w"), err)
 	}
 	return r, nil
 }
@@ -82,6 +86,7 @@ func RunTaskFile(taskFile string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
+	ctx = i18n.With(ctx, task.Lang)
 	if f, err := os.OpenFile(logFile(taskFile), os.O_APPEND|os.O_WRONLY, 0); err == nil {
 		defer f.Close()
 		ctx = ops.With(ctx, &fileLogger{f: f})
@@ -93,34 +98,41 @@ func RunTaskFile(taskFile string) error {
 func run(ctx context.Context, t Task) Result {
 	var r Result
 	log := ops.From(ctx)
+	// step 记下这一步的名称，过程和结果里用同一种文字。
+	step := func(zh, en string) string {
+		name := i18n.T(ctx, zh, en)
+		log.Step(name)
+		return name
+	}
 	add := func(name string, err error) {
 		s := Step{Name: name, OK: err == nil}
 		if err != nil {
 			s.Message = err.Error()
-			log.Log(ops.KindError, name+"失败："+s.Message)
+			log.Log(ops.KindError, i18n.F(ctx, "%s失败：%s", "%s failed: %s", name, s.Message))
 		}
 		r.Steps = append(r.Steps, s)
 	}
-	log.Step("已获得管理员权限，开始执行")
-	log.Log(ops.KindInfo, "管理员进程："+os.Args[0])
+	log.Step(i18n.T(ctx, "已获得管理员权限，开始执行", "Administrator access granted. Starting setup."))
+	log.Log(ops.KindInfo, i18n.T(ctx, "管理员进程：", "Administrator process: ")+os.Args[0])
 
 	if t.InstallSSHServer {
-		log.Step("安装 Windows SSH 服务（通常需要几分钟，期间没有输出）")
+		log.Step(i18n.T(ctx, "安装 Windows SSH 服务（通常需要几分钟，期间没有输出）",
+			"Install the Windows SSH service (this may take several minutes with no output)"))
 		_, err := winsys.RunPowerShell(ctx, `Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null`)
-		add("安装 Windows SSH 服务", err)
+		add(i18n.T(ctx, "安装 Windows SSH 服务", "Install the Windows SSH service"), err)
 	}
 	if t.ConfigureSSHD {
-		log.Step("把 SSH 服务设为开机自动启动并启动")
+		name := step("把 SSH 服务设为开机自动启动并启动", "Start the SSH service and set it to start with Windows")
 		_, err := winsys.RunPowerShell(ctx, `Set-Service -Name sshd -StartupType Automatic
 Start-Service -Name sshd`)
-		add("把 SSH 服务设为开机自动启动并启动", err)
+		add(name, err)
 	}
 	if t.MacPublicKey != "" {
-		log.Step("授权 Mac 的密钥登录这台 Windows")
-		add("授权 Mac 的密钥登录这台 Windows", authorizeKey(ctx, t))
+		name := step("授权 Mac 的密钥登录这台 Windows", "Authorize the Mac’s SSH key on this PC")
+		add(name, authorizeKey(ctx, t))
 	}
 	if t.SSHRule == "restrict" {
-		log.Step("SSH 防火墙规则：只允许 Mac 访问")
+		name := step("SSH 防火墙规则：只允许 Mac 访问", "SSH firewall rule: allow only the Mac")
 		// 规则存在就收紧；不存在（比如安装 SSH 服务时没有自动创建）就新建一条只允许 Mac 的规则。
 		_, err := winsys.RunPowerShell(ctx, fmt.Sprintf(
 			`$mac = %s
@@ -129,38 +141,39 @@ if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyConti
 } else {
   New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -RemoteAddress $mac | Out-Null
 }`, winsys.PSQuote(t.MacIP)))
-		add("SSH 防火墙规则：只允许 Mac 访问", err)
+		add(name, err)
 	}
 	if t.SSHRule == "allow-peer" {
-		log.Step("仅为此设备添加 SSH 入站规则")
+		name := step("仅为此设备添加 SSH 入站规则", "Add an SSH inbound rule for this device only")
 		_, err := winsys.RunPowerShell(ctx, fmt.Sprintf(`$peer = %s
 $name = "bothside-ssh-$peer"
 if (-not (Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue)) {
  New-NetFirewallRule -Name $name -DisplayName "bothside SSH $peer" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 22 -RemoteAddress $peer | Out-Null
 }`, winsys.PSQuote(t.MacIP)))
-		add("允许此设备访问 SSH", err)
+		add(name, err)
 	}
 	if p := t.PanelRule; p != nil {
-		log.Step(fmt.Sprintf("控制面板防火墙规则：端口 %d 只允许 Mac 访问", p.Port))
+		name := i18n.F(ctx, "控制面板防火墙规则：端口 %d 只允许 Mac 访问", "Control panel firewall rule: allow only the Mac on port %d", p.Port)
+		log.Step(name)
 		_, err := winsys.RunPowerShell(ctx, fmt.Sprintf(
 			`Remove-NetFirewallRule -Name 'bothside-panel' -ErrorAction SilentlyContinue
 New-NetFirewallRule -Name 'bothside-panel' -DisplayName 'bothside 控制面板' -Direction Inbound -Action Allow -Protocol TCP -LocalPort %d -RemoteAddress %s -Program %s | Out-Null`,
 			p.Port, winsys.PSQuote(t.MacIP), winsys.PSQuote(p.Program)))
-		add(fmt.Sprintf("控制面板防火墙规则：端口 %d 只允许 Mac 访问", p.Port), err)
+		add(name, err)
 	}
 	switch t.DefaultShell {
 	case "powershell":
-		log.Step("Mac 登录后默认使用 PowerShell")
+		name := step("Mac 登录后默认使用 PowerShell", "Use PowerShell for SSH sessions from the Mac")
 		_, err := winsys.RunPowerShell(ctx, fmt.Sprintf(
 			`New-Item -Path 'HKLM:\SOFTWARE\OpenSSH' -Force | Out-Null
 New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -Value %s -PropertyType String -Force | Out-Null`,
 			winsys.PSQuote(winsys.PowerShell())))
-		add("Mac 登录后默认使用 PowerShell", err)
+		add(name, err)
 	case "cmd":
-		log.Step("Mac 登录后默认使用 CMD（系统默认）")
+		name := step("Mac 登录后默认使用 CMD（系统默认）", "Use Command Prompt for SSH sessions from the Mac (system default)")
 		_, err := winsys.RunPowerShell(ctx,
 			`Remove-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue`)
-		add("Mac 登录后默认使用 CMD（系统默认）", err)
+		add(name, err)
 	}
 	return r
 }
@@ -175,20 +188,20 @@ func authorizeKey(ctx context.Context, t Task) error {
 	}
 	if me.SID == t.UserSID {
 		file := filepath.Join(os.Getenv("ProgramData"), "ssh", "administrators_authorized_keys")
-		log.Log(ops.KindInfo, "你的账户是管理员，Windows SSH 服务只读取 "+file)
-		log.Log(ops.KindInfo, "追加公钥："+t.MacPublicKey)
+		log.Log(ops.KindInfo, i18n.T(ctx, "你的账户是管理员，Windows SSH 服务只读取 ", "Your account is an administrator, so the Windows SSH service only reads ")+file)
+		log.Log(ops.KindInfo, i18n.T(ctx, "追加公钥：", "Append public key: ")+t.MacPublicKey)
 		if err := appendLine(file, t.MacPublicKey); err != nil {
 			return err
 		}
 		out, err := runIcacls(ctx, file, "/inheritance:r", "/grant", "*S-1-5-32-544:F", "/grant", "*S-1-5-18:F")
 		if err != nil {
-			return fmt.Errorf("设置授权文件权限失败：%v：%s", err, out)
+			return fmt.Errorf(i18n.T(ctx, "设置授权文件权限失败：%v：%s", "Could not set permissions on the authorized keys file: %v: %s"), err, out)
 		}
 		return nil
 	}
 	// 原用户不是管理员（确认框里用了另一个管理员账户）：写进原用户自己的授权文件。
 	file := filepath.Join(t.UserHome, ".ssh", "authorized_keys")
-	log.Log(ops.KindInfo, "追加公钥到 "+file+"："+t.MacPublicKey)
+	log.Log(ops.KindInfo, i18n.F(ctx, "追加公钥到 %s：%s", "Append the public key to %s: %s", file, t.MacPublicKey))
 	return appendLine(file, t.MacPublicKey)
 }
 

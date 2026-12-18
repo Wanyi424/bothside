@@ -6,12 +6,16 @@ import { hostLabel } from '../endpoints'
 import { HostIdentity } from './HostIdentity'
 import { useData, useUI, errorText } from '../panel'
 import { Button, Disclosure, IconButton, Platform, Segments, Switch } from '../ui/controls'
+import { tr, useT } from '../i18n'
+import { common } from '../i18n/common'
+import { connections } from '../i18n/connections'
 import { useOp } from '../ops/useOp'
 import { Duration, JobView } from './JobView'
 import { glide } from './art'
 
 export function ConnectTailscale({ changed }: { changed?: () => void }) {
   const { run } = useUI()
+  const t = useT()
   const [error, fail] = useState('')
   const [id, set] = useState('')
   const { op } = useOp(id)
@@ -21,11 +25,11 @@ export function ConnectTailscale({ changed }: { changed?: () => void }) {
       set(
         await run(api.connectTailnet, {
           kind: 'settings',
-          title: '连接 Tailscale',
+          title: t(connections, 'connectTail'),
           quiet: true,
           onFinish: (o) => {
             if (o.status === 'succeeded') changed?.()
-            else fail(o.error || '连接未完成')
+            else fail(o.error || tr(connections, 'connectNotDone'))
           },
         }),
       )
@@ -36,19 +40,19 @@ export function ConnectTailscale({ changed }: { changed?: () => void }) {
   return (
     <div className="tail-connect">
       <Network size={26} />
-      <p>需要登录时，将在本机浏览器打开 Tailscale。</p>
+      <p>{t(connections, 'tailIntro')}</p>
       {error && <p className="error-line">{error}</p>}
       <Button small icon={RefreshCw} busy={!!id && (!op || op.status === 'running')} onClick={connect}>
-        连接并检测
+        {t(connections, 'connectAndCheck')}
       </Button>
     </div>
   )
 }
 const methods = [
-  { key: 'ssh', text: '已有 SSH' },
-  { key: 'manual', text: '手动填写' },
-  { key: 'tailscale', text: 'Tailscale' },
-  { key: 'docker', text: 'Docker' },
+  { key: 'ssh', text: 'methodSsh' },
+  { key: 'manual', text: 'methodManual' },
+  { key: 'tailscale', text: 'methodTailscale' },
+  { key: 'docker', text: 'methodDocker' },
 ] as const
 type Method = (typeof methods)[number]['key']
 type Props = { edit?: Device; inline?: boolean; close: () => void; done: (device: Device) => void }
@@ -57,6 +61,7 @@ type Props = { edit?: Device; inline?: boolean; close: () => void; done: (device
 export function useDeviceEditor(active: boolean, { edit, inline, close, done }: Props) {
   const { settings, session } = useData()
   const { run } = useUI()
+  const t = useT()
   const [method, pickMethod] = useState<Method>('ssh')
   // 同一次添加中保留各标签的选择和普通输入。切换主机或验证方式时清空密码。
   const drafts = useRef(new Map<Method, { choice?: Device; name: string; user: string; auto: boolean }>())
@@ -114,13 +119,13 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
   const badHost = manual && host.trim() && !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(host.trim())
   const badUser = access && user.trim() && /[\s\\/]/.test(user.trim())
   const invalid = duplicate
-    ? '显示名称已存在。'
+    ? t(connections, 'duplicateName')
     : badHost
-      ? '填写主机名或 IP 地址，不含 ssh 前缀。'
+      ? t(connections, 'badHost')
       : badPort
-        ? '端口范围是 1 至 65535。'
+        ? t(connections, 'badPort')
         : badUser
-          ? '请检查登录用户名。'
+          ? t(connections, 'badUser')
           : ''
   const disabled =
     !data ||
@@ -201,7 +206,7 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
       setPass('')
       const opId = await run(() => api.saveDevice(payload), {
         kind: 'settings',
-        title: edit ? '保存连接' : '添加连接',
+        title: t(connections, edit ? 'saveConnection' : 'addConnection'),
         quiet: true,
       })
       watch(opId)
@@ -215,17 +220,20 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
     if (success && op.result) done(op.result as Device)
     else close()
   }
-  const title = success
-    ? edit
-      ? '连接已更新'
-      : '连接已添加'
-    : job
-      ? running
-        ? '正在测试连接'
-        : '连接失败'
-      : edit
-        ? '编辑连接'
-        : '添加连接'
+  const title = t(
+    connections,
+    success
+      ? edit
+        ? 'connectionUpdated'
+        : 'connectionAdded'
+      : job
+        ? running
+          ? 'testingConnection'
+          : 'connectionFailed'
+        : edit
+          ? 'editConnection'
+          : 'addConnection',
+  )
   return {
     title: (
       <>
@@ -274,7 +282,12 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                     <code>{hostLabel(edit)}</code>
                   </div>
                 ) : (
-                  <Segments label="连接方式" value={method} onChange={switchMethod} options={methods} />
+                  <Segments
+                    label={t(connections, 'factMethod')}
+                    value={method}
+                    onChange={switchMethod}
+                    options={methods.map((m) => ({ key: m.key, text: t(connections, m.text) }))}
+                  />
                 )}
                 <AnimatePresence initial={false} mode="popLayout">
                   <motion.div
@@ -290,7 +303,7 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                           <>
                             <div className="host-grid">
                               <label className="field">
-                                主机地址
+                                {t(connections, 'hostAddress')}
                                 <input
                                   className="input"
                                   placeholder="192.168.1.20"
@@ -305,10 +318,10 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                                 />
                               </label>
                               <label className="field">
-                                端口
+                                {t(connections, 'port')}
                                 <input
                                   className="input mono"
-                                  aria-label="SSH 端口"
+                                  aria-label={t(connections, 'sshPort')}
                                   value={port}
                                   inputMode="numeric"
                                   onChange={(e) => {
@@ -320,7 +333,7 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                               </label>
                             </div>
                             <label className="field">
-                              登录用户
+                              {t(connections, 'loginUser')}
                               <input
                                 className="input"
                                 value={user}
@@ -335,7 +348,7 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                           </>
                         )}
                         <label className="field">
-                          显示名称
+                          {t(connections, 'displayName')}
                           <input
                             className="input"
                             value={name}
@@ -345,15 +358,15 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                               setName(e.target.value)
                               fail('')
                             }}
-                            placeholder={host || '默认使用主机地址'}
+                            placeholder={host || t(connections, 'namePlaceholder')}
                           />
                         </label>
                         {manual && (
                           <>
                             <div className="host-control">
-                              远程系统
+                              {t(connections, 'remoteSystem')}
                               <Segments
-                                label="远程系统"
+                                label={t(connections, 'remoteSystem')}
                                 value={platform}
                                 options={[
                                   { key: 'linux', text: 'Linux' },
@@ -380,11 +393,15 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                       <>
                         <div className="host-caption">
                           <span>
-                            {tail ? '同一网络的设备' : method === 'docker' ? '运行中的容器' : '~/.ssh/config'}
+                            {tail
+                              ? t(connections, 'sameNetwork')
+                              : method === 'docker'
+                                ? t(connections, 'runningContainers')
+                                : '~/.ssh/config'}
                           </span>
                           <div className="host-refresh">
                             <IconButton
-                              label="刷新设备"
+                              label={t(connections, 'refreshDevices')}
                               icon={RefreshCw}
                               size={15}
                               disabled={loading || pending}
@@ -395,7 +412,7 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                         <div className="host-list" aria-busy={loading}>
                           {loading && !list.length && (
                             <div className="catalog-loading" role="status">
-                              <span className="sr-only">正在读取设备</span>
+                              <span className="sr-only">{t(connections, 'loadingDevices')}</span>
                               {[0, 1, 2, 3].map((i) => (
                                 <i key={i} />
                               ))}
@@ -403,11 +420,14 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                           )}
                           {!loading && !list.length && !error && (
                             <div className="empty-catalog">
-                              {method === 'docker'
-                                ? '没有运行中的容器'
-                                : tail
-                                  ? '没有可用的 Mac 或 Linux 设备'
-                                  : '没有找到 SSH 别名，可切换到手动填写。'}
+                              {t(
+                                connections,
+                                method === 'docker'
+                                  ? 'noContainers'
+                                  : tail
+                                    ? 'noTailDevices'
+                                    : 'noSshAlias',
+                              )}
                             </div>
                           )}
                           {list.map((d) => {
@@ -428,10 +448,10 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                                   <code className="ellipsis">{d.method === 'docker' ? d.host : hostLabel(d)}</code>
                                 </span>
                                 {saved ? (
-                                  <small>已添加</small>
+                                  <small>{t(connections, 'alreadyAdded')}</small>
                                 ) : (
                                   <>
-                                    {!d.online && <small>离线</small>}
+                                    {!d.online && <small>{t(connections, 'offline')}</small>}
                                     <span className="pick-ring" aria-hidden="true">
                                       {choice?.id === d.id && <Check size={12} strokeWidth={3} />}
                                     </span>
@@ -443,7 +463,7 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                         </div>
                         {choice && tail && (
                           <label className="field host-user">
-                            登录用户
+                            {t(connections, 'loginUser')}
                             <input
                               className="input"
                               value={user}
@@ -471,7 +491,7 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                         <div className="host-control">
                           <span>
                             <KeyRound size={16} />
-                            自动配置 SSH 密钥
+                            {t(connections, 'autoSshKey')}
                           </span>
                           <Switch
                             value={auto}
@@ -479,19 +499,19 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                               setPass('')
                               enableAuto(v)
                             }}
-                            label="自动配置 SSH 密钥"
+                            label={t(connections, 'autoSshKey')}
                           />
                         </div>
                         <div className="reveal" data-open={auto} inert={!auto}>
                           <div>
                             <div className="host-key">
                               <label className="field">
-                                远程登录密码
+                                {t(connections, 'remotePassword')}
                                 <input
                                   type="password"
                                   className="input"
                                   autoComplete="new-password"
-                                  placeholder="仅本次授权使用，不保存"
+                                  placeholder={t(connections, 'passwordPlaceholder')}
                                   value={pass}
                                   onChange={(e) => setPass(e.target.value)}
                                 />
@@ -500,13 +520,11 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
                           </div>
                         </div>
                         <small className="muted">
-                          {auto
-                            ? '在本机追加 SSH 别名，并将专用公钥写入远端的 authorized_keys。'
-                            : '使用本机已有的 OpenSSH 密钥。'}
+                          {t(connections, auto ? 'autoKeyNote' : 'existingKeyNote')}
                         </small>
                         {data?.os === 'mac' && (
-                          <Disclosure title="Mac 远程登录">
-                            <p>在「系统设置 → 通用 → 共享」中开启远程登录，允许所选用户登录。</p>
+                          <Disclosure title={t(connections, 'macRemoteLogin')}>
+                            <p>{t(connections, 'macRemoteLoginBody')}</p>
                           </Disclosure>
                         )}
                       </>
@@ -526,24 +544,24 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
           {job ? (
             success ? (
               <Button kind="primary" onClick={finish}>
-                {inline ? '使用此连接' : '完成'}
+                {t(connections, inline ? 'useConnection' : 'finish')}
               </Button>
             ) : running ? (
               <span role="status" className="small muted">
-                正在检测…
+                {t(connections, 'checkingEllipsis')}
               </span>
             ) : (
               <Button icon={ArrowLeft} onClick={() => watch('')}>
-                返回修改
+                {t(connections, 'backToEdit')}
               </Button>
             )
           ) : (
             <>
               <Button kind="ghost" onClick={close}>
-                取消
+                {t(common, 'cancel')}
               </Button>
               <Button kind="primary" disabled={disabled} onClick={submit} busy={pending}>
-                {edit ? '保存' : '测试并添加'}
+                {edit ? t(common, 'save') : t(connections, 'testAndAdd')}
                 {!pending && <ArrowRight size={16} />}
               </Button>
             </>
@@ -556,15 +574,16 @@ export function useDeviceEditor(active: boolean, { edit, inline, close, done }: 
 export function ReverseAccess({ device }: { device: Device }) {
   const { session } = useData()
   const { run, notify, confirm } = useUI()
+  const t = useT()
   const [busy, setBusy] = useState(false)
   const toggle = async (enabled: boolean) => {
     if (
       !(await confirm({
-        title: enabled ? '允许 ' + device.name + ' 登录 Windows？' : '停止检查回连状态？',
-        body: enabled
-          ? '将在 Mac 上准备专用密钥，并申请配置 Windows SSH 服务、登录授权和入站规则。'
-          : '已有密钥及系统服务保留，文件同步继续运行。',
-        action: enabled ? '授权回连' : '停止检查',
+        title: enabled
+          ? t(connections, 'allowReverseTitle', { name: device.name })
+          : t(connections, 'stopCheckTitle'),
+        body: enabled ? t(connections, 'allowReverseBody') : t(connections, 'stopCheckBody'),
+        action: enabled ? t(connections, 'authorizeReverse') : t(connections, 'stopChecking'),
       }))
     )
       return
@@ -572,7 +591,7 @@ export function ReverseAccess({ device }: { device: Device }) {
     try {
       await run(() => api.reverse(device.id, enabled), {
         kind: 'settings',
-        title: '配置回连',
+        title: t(connections, 'configureReverse'),
         onFinish: () => setBusy(false),
       })
     } catch (e) {
@@ -584,15 +603,15 @@ export function ReverseAccess({ device }: { device: Device }) {
     <div className="host-control reverse-access">
       <span>
         <ShieldCheck size={16} />
-        Mac 回连 Windows
+        {t(connections, 'macReverse')}
       </span>
       {device.reverse === 'failed' ? (
         <Button kind="text" small disabled={session.remote || busy || !device.online} onClick={() => toggle(true)}>
-          修复授权
+          {t(connections, 'fixAuthorization')}
         </Button>
       ) : (
         <Switch
-          label="Mac 回连 Windows"
+          label={t(connections, 'macReverse')}
           disabled={session.remote || busy || !device.online}
           value={!!device.reverse}
           onChange={toggle}

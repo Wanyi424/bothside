@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/proc"
 )
@@ -45,19 +46,20 @@ func (s *SSH) Path() string { return s.exe }
 type RunError struct {
 	// 内外两层 SSH 都可能返回 255，不能仅凭退出码判断失败方向。
 	ExitCode int
+	lang     i18n.Lang
 	Stderr   string
 	Err      error
 }
 
-func (e *RunError) Error() string {
+func (e *RunError) Error() string { return e.Message(e.lang) }
+
+// Message 返回给用户看的说明，语言由 lang 决定。
+func (e *RunError) Message(lang i18n.Lang) string {
 	msg := strings.TrimSpace(e.Stderr)
 	if msg == "" {
 		msg = e.Err.Error()
 	}
-	if hint := ErrorHint(msg); hint != "" {
-		return hint + "（原始信息：" + msg + "）"
-	}
-	return msg
+	return Explain(msg, lang)
 }
 
 func (e *RunError) Unwrap() error { return e.Err }
@@ -94,7 +96,7 @@ func (s *SSH) run(ctx context.Context, host, script string, progress io.Writer, 
 		if errors.As(err, &exitErr) {
 			code = exitErr.ExitCode()
 		}
-		return stdout.Bytes(), &RunError{ExitCode: code, Stderr: stderr.String(), Err: err}
+		return stdout.Bytes(), &RunError{lang: i18n.From(ctx), ExitCode: code, Stderr: stderr.String(), Err: err}
 	}
 	return stdout.Bytes(), nil
 }
@@ -125,7 +127,7 @@ func (s *SSH) Ping(ctx context.Context, host string) error {
 		return err
 	}
 	if strings.TrimSpace(string(out)) != "ok" {
-		return fmt.Errorf("登录成功，但返回内容不对：%q", string(out))
+		return errors.New(i18n.F(ctx, "登录成功，但返回内容不对：%q", "Login succeeded, but the response was unexpected: %q", string(out)))
 	}
 	return nil
 }
@@ -150,53 +152,62 @@ ssh -n -o BatchMode=yes -o ConnectTimeout=5 "$1" echo ok || exit 1`
 	out, err := s.run(ctx, via, script, lines, target)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		if ready {
-			return errors.New("已登录 Mac，等待回连 Windows 的结果超时")
+			return errors.New(i18n.T(ctx, "已登录 Mac，等待回连 Windows 的结果超时", "Connected to the Mac, but the SSH connection back to Windows timed out."))
 		}
-		return errors.New("Windows 登录 Mac 超时")
+		return errors.New(i18n.T(ctx, "Windows 登录 Mac 超时", "The SSH connection from Windows to the Mac timed out."))
 	}
 	if !ready {
 		if err != nil {
-			return fmt.Errorf("Windows 登录 Mac 失败：%w", err)
+			return fmt.Errorf(i18n.T(ctx, "Windows 登录 Mac 失败：%w", "SSH from Windows to the Mac failed: %w"), err)
 		}
-		return errors.New("未收到 Mac 的登录确认")
+		return errors.New(i18n.T(ctx, "未收到 Mac 的登录确认", "The Mac didn’t confirm the SSH login."))
 	}
 	if err != nil {
 		var re *RunError
 		if errors.As(err, &re) && re.ExitCode == 1 {
-			return fmt.Errorf("Mac 登录 Windows 失败：%w", err)
+			return fmt.Errorf(i18n.T(ctx, "Mac 登录 Windows 失败：%w", "SSH from the Mac to Windows failed: %w"), err)
 		}
-		return fmt.Errorf("与 Mac 的连接中断，未收到回连结果：%w", err)
+		return fmt.Errorf(i18n.T(ctx, "与 Mac 的连接中断，未收到回连结果：%w", "Lost the connection to the Mac before the reverse SSH test finished: %w"), err)
 	}
 	if !strings.HasSuffix(strings.TrimSpace(string(out)), "\nok") {
-		return errors.New("未收到 Windows 的登录确认")
+		return errors.New(i18n.T(ctx, "未收到 Windows 的登录确认", "Windows didn’t confirm the SSH login."))
 	}
 	return nil
 }
 
-// ErrorHint 根据 SSH 或 Mutagen 的英文错误信息给出中文说明。认不出的返回空字符串。
-func ErrorHint(message string) string {
+// ErrorHint 根据 SSH 或 Mutagen 的英文错误信息给出说明，语言由 lang 决定。认不出的返回空字符串。
+func ErrorHint(message string, lang i18n.Lang) string {
 	e := strings.ToLower(message)
 	switch {
 	case e == "":
 		return ""
 	case containsAny(e, "permission denied (publickey", "too many authentication failures"):
-		return "SSH 登录被拒绝：对方没有接受这台电脑的密钥。"
+		return lang.T("SSH 登录被拒绝：对方没有接受这台电脑的密钥。", "The remote device rejected this SSH key.")
 	case containsAny(e, "host key verification failed", "remote host identification has changed"):
-		return "对方的主机身份和之前记录的不一致。如果对方重装过系统，需要重新确认它的身份。"
+		return lang.T("对方的主机身份和之前记录的不一致。如果对方重装过系统，需要重新确认它的身份。", "The SSH host key has changed. Verify the new fingerprint with the host administrator before reconnecting.")
 	case containsAny(e, "could not resolve hostname", "no such host"):
-		return "找不到对方的地址。请检查 SSH 别名的配置，以及 Tailscale 是否在线。"
+		return lang.T("找不到对方的地址。请检查 SSH 别名的配置，以及 Tailscale 是否在线。", "Could not find the host. Check the SSH alias and, if you use Tailscale, make sure it’s connected.")
 	case containsAny(e, "connection refused"):
-		return "对方拒绝了连接。可能对方没有开启 SSH 服务（Mac 上叫\"远程登录\"）。"
+		return lang.T("对方拒绝了连接。可能对方没有开启 SSH 服务（Mac 上叫\"远程登录\"）。", "The remote device refused the connection. Check that SSH is running. On a Mac, turn on Remote Login.")
 	case containsAny(e, "timed out", "i/o timeout"):
-		return "连接超时。可能对方在睡眠或不在线，或者 Tailscale 没有连接。"
+		return lang.T("连接超时。可能对方在睡眠或不在线，或者 Tailscale 没有连接。", "The connection timed out. Check that the device is awake and online. If you use Tailscale, check its connection too.")
 	case containsAny(e, "unexpected eof", "connection reset", "broken pipe", "unable to receive poll response",
 		"connection closed by"):
-		return "与对方的连接中断了。可能对方进入了睡眠、断网，或者 Tailscale 没有连接。"
+		return lang.T("与对方的连接中断了。可能对方进入了睡眠、断网，或者 Tailscale 没有连接。", "The connection dropped. Check that the device is awake and online. If you use Tailscale, check its connection too.")
 	case containsAny(e, "operation not permitted"):
-		return "Mac 拒绝访问这个位置。如果是\"文稿\"\"桌面\"\"下载\"等文件夹，需要在 Mac 的\"远程登录\"设置里开启\"允许远程用户完全磁盘访问\"。"
+		return lang.T("Mac 拒绝访问这个位置。如果是\"文稿\"\"桌面\"\"下载\"等文件夹，需要在 Mac 的\"远程登录\"设置里开启\"允许远程用户完全磁盘访问\"。",
+			"The Mac denied access to this folder. For protected locations such as Documents, Desktop, or Downloads, check “Allow full disk access for remote users” in Remote Login settings.")
 	default:
 		return ""
 	}
+}
+
+// Explain 按语言把 SSH 或 Mutagen 的原始错误变成给用户看的说明。认不出时原样返回 message。
+func Explain(message string, lang i18n.Lang) string {
+	if hint := ErrorHint(message, lang); hint != "" {
+		return lang.F("%s（原始信息：%s）", "%s (original message: %s)", hint, message)
+	}
+	return message
 }
 
 func containsAny(s string, subs ...string) bool {

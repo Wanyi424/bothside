@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"bothside/internal/i18n"
 	"strings"
 	"testing"
 
@@ -55,7 +56,7 @@ func TestStateTranslation(t *testing.T) {
 	for _, tc := range tests {
 		s := session(tc.status)
 		s.LastError, s.Paused = tc.lastError, tc.paused
-		v := view(s, testCfg)
+		v := view(s, testCfg, i18n.Zh)
 		if v.State != tc.state || !strings.Contains(v.StateText, tc.text) || !strings.Contains(v.StateHint, tc.hint) {
 			t.Errorf("%s（暂停=%v）：得到 %q / %q / %q", tc.status, tc.paused, v.State, v.StateText, v.StateHint)
 		}
@@ -65,7 +66,7 @@ func TestStateTranslation(t *testing.T) {
 func TestUnknownErrorKeepsRawMessage(t *testing.T) {
 	s := session("disconnected")
 	s.LastError = "something nobody has seen before"
-	v := view(s, testCfg)
+	v := view(s, testCfg, i18n.Zh)
 	if v.StateHint != "" || v.LastError != s.LastError {
 		t.Errorf("认不出的错误应保留原文、不给说明：hint=%q lastError=%q", v.StateHint, v.LastError)
 	}
@@ -73,11 +74,11 @@ func TestUnknownErrorKeepsRawMessage(t *testing.T) {
 
 func TestManagedAndSides(t *testing.T) {
 	s := session("watching")
-	if view(s, testCfg).Managed {
+	if view(s, testCfg, i18n.Zh).Managed {
 		t.Error("没有标签的会话应视为手动创建")
 	}
 	s.Labels = map[string]string{mutagen.ManagedLabelKey: mutagen.ManagedLabelValue}
-	v := view(s, testCfg)
+	v := view(s, testCfg, i18n.Zh)
 	if !v.Managed || v.Alpha.Label != "Windows" || v.Beta.Label != "Mac" || v.Beta.Host != "mac-dev" {
 		t.Errorf("来源或两端识别错误：%+v", v)
 	}
@@ -103,7 +104,7 @@ func TestConflictsAndProblems(t *testing.T) {
 	s.Beta.ScanProblems = []mutagen.Problem{{Path: "b.txt", Error: "unreadable"}}
 	s.Beta.ExcludedScanProblems = 3
 
-	v := view(s, testCfg)
+	v := view(s, testCfg, i18n.Zh)
 	want := []string{"Windows:修改了文件", "Mac:删除了文件", "Windows:新建了文件夹", "Mac:把文件夹换成了文件"}
 	var got []string
 	for _, c := range v.Conflicts {
@@ -127,12 +128,12 @@ func TestConflictsAndProblems(t *testing.T) {
 }
 
 func TestSyncSummary(t *testing.T) {
-	good := view(session("watching"), testCfg)
+	good := view(session("watching"), testCfg, i18n.Zh)
 	paused := session("watching")
 	paused.Paused = true
 	failed := session("watching")
 	failed.Beta.ExcludedTransitionProblems = 3
-	problem := view(failed, testCfg)
+	problem := view(failed, testCfg, i18n.Zh)
 	if problem.StateText != "3 项同步失败" || problem.State != "issues" {
 		t.Fatal(problem.StateText)
 	}
@@ -142,15 +143,15 @@ func TestSyncSummary(t *testing.T) {
 	}{
 		{"empty", nil},
 		{"synced", []View{good}},
-		{"syncing", []View{good, view(session("scanning"), testCfg)}},
-		{"paused", []View{view(paused, testCfg)}},
-		{"paused", []View{view(paused, testCfg), good}},
-		{"missing", []View{missingView(config.Share{}, testCfg), good}},
-		{"connecting", []View{good, view(session("connecting-beta"), testCfg)}},
-		{"disconnected", []View{good, view(session("disconnected"), testCfg)}},
+		{"syncing", []View{good, view(session("scanning"), testCfg, i18n.Zh)}},
+		{"paused", []View{view(paused, testCfg, i18n.Zh)}},
+		{"paused", []View{view(paused, testCfg, i18n.Zh), good}},
+		{"missing", []View{missingView(config.Share{}, testCfg, i18n.Zh), good}},
+		{"connecting", []View{good, view(session("connecting-beta"), testCfg, i18n.Zh)}},
+		{"disconnected", []View{good, view(session("disconnected"), testCfg, i18n.Zh)}},
 		{"issues", []View{good, problem}},
-		{"halted", []View{problem, view(session("halted-on-root-deletion"), testCfg)}},
-		{"unknown", []View{good, view(session("other"), testCfg)}},
+		{"halted", []View{problem, view(session("halted-on-root-deletion"), testCfg, i18n.Zh)}},
+		{"unknown", []View{good, view(session("other"), testCfg, i18n.Zh)}},
 	} {
 		if got := Summarize(tc.views); got.State != tc.want || got.Text == "" {
 			t.Errorf("want %s: %+v", tc.want, got)
@@ -159,10 +160,15 @@ func TestSyncSummary(t *testing.T) {
 }
 
 func TestModeText(t *testing.T) {
-	if got := modeText("one-way-replica", "Windows", "Mac"); !strings.Contains(got, "Windows → Mac") {
-		t.Errorf("单向镜像说明 = %q", got)
+	for _, mode := range []string{"one-way-safe", "one-way-replica"} {
+		for _, lang := range []i18n.Lang{i18n.Zh, i18n.En} {
+			got := modeText(mode, "Windows", "Mac", lang)
+			if !strings.Contains(got, "Windows → Mac") || strings.Contains(got, "%!") {
+				t.Errorf("%s (%s): %q", mode, lang, got)
+			}
+		}
 	}
-	if got := modeText("", "Windows", "Mac"); !strings.Contains(got, "默认") {
+	if got := modeText("", "Windows", "Mac", i18n.Zh); !strings.Contains(got, "默认") {
 		t.Errorf("默认模式说明 = %q", got)
 	}
 }
@@ -187,7 +193,7 @@ func TestAdoptBlockReason(t *testing.T) {
 	if r := AdoptBlockReason(ok, testCfg); r != "" {
 		t.Errorf("普通会话应能接管，实际：%s", r)
 	}
-	v := view(ok, testCfg)
+	v := view(ok, testCfg, i18n.Zh)
 	if !v.Adoptable {
 		t.Error("view 应标记为可接管")
 	}
@@ -209,7 +215,7 @@ func TestAdoptBlockReason(t *testing.T) {
 
 	managed := session("watching")
 	managed.Labels = map[string]string{mutagen.ManagedLabelKey: mutagen.ManagedLabelValue}
-	if v := view(managed, testCfg); v.Adoptable || v.AdoptBlock != "" {
+	if v := view(managed, testCfg, i18n.Zh); v.Adoptable || v.AdoptBlock != "" {
 		t.Error("bothside 创建的会话不需要接管")
 	}
 }

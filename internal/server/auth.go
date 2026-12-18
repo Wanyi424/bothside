@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 )
 
 const (
@@ -100,11 +101,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	hash := s.opts.Store.Get().Panel.PasswordHash
 	if hash == "" {
-		writeError(w, http.StatusBadRequest, "还没有设置访问密码，请先在 Windows 本机上设置")
+		writeErr(w, r, http.StatusBadRequest, "还没有设置访问密码，请先在 Windows 本机上设置", "Set an access password on the Windows PC running bothside first.")
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
-		writeError(w, http.StatusUnauthorized, "密码不正确")
+		writeErr(w, r, http.StatusUnauthorized, "密码不正确", "Incorrect password")
 		return
 	}
 	s.issueSession(w)
@@ -133,19 +134,19 @@ func (s *Server) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if utf8.RuneCountInString(req.Password) < minPasswordChars {
-		writeError(w, http.StatusBadRequest, "密码至少需要 8 个字符")
+		writeErr(w, r, http.StatusBadRequest, "密码至少需要 8 个字符", "Use at least 8 characters.")
 		return
 	}
 	if len(req.Password) > maxPasswordBytes {
-		writeError(w, http.StatusBadRequest, "密码太长：最多 72 个英文字符，或 24 个汉字")
+		writeErr(w, r, http.StatusBadRequest, "密码太长：最多 72 个英文字符，或 24 个汉字", "The password exceeds the 72-byte limit.")
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "生成密码指纹失败："+err.Error())
+		writeError(w, http.StatusInternalServerError, i18n.T(r.Context(), "生成密码指纹失败：", "Could not hash the password: ")+err.Error())
 		return
 	}
-	if err := s.opts.Store.Update(func(c *config.Config) { c.Panel.PasswordHash = string(hash) }); err != nil {
+	if err := s.opts.Store.UpdateWithLang(i18n.From(r.Context()), func(c *config.Config) { c.Panel.PasswordHash = string(hash) }); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

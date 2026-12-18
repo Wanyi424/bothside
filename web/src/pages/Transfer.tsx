@@ -10,8 +10,11 @@ import { Reels, spring } from './art'
 import { FileMark, FilePaths, fileKey, isCurrent, sizeText } from './FileFeed'
 import { pct, type TransferGroup } from './tasks'
 import { useShareActions } from './shareActions'
+import { useT } from '../i18n'
+import { settings } from '../i18n/settings'
 
 export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGroup; jump: () => void }) {
+  const t = useT()
   const { stage, receiver, rows } = batch
   const { from, to } = direction(v, receiver)
   const { quick, busy } = useShareActions(v)
@@ -50,11 +53,11 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
               onClick={() => quick(v.paused ? 'resume' : 'pause')}
             >
               {v.paused ? <Play size={13} fill="currentColor" /> : <Pause size={13} fill="currentColor" />}
-              {v.paused ? '继续' : '暂停'}
+              {t(settings, v.paused ? 'resume' : 'pause')}
             </button>
           )}
         </div>
-        <button type="button" title="查看目录" className="jr-name" onClick={jump}>
+        <button type="button" title={t(settings, 'viewFolder')} className="jr-name" onClick={jump}>
           <span className="ellipsis">{displayName(v)}</span>
           <ArrowUpRight size={20} />
         </button>
@@ -63,7 +66,7 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
             <div
               className="jr-ticks"
               role="progressbar"
-              aria-label="文件接收进度"
+              aria-label={t(settings, 'transferProgress')}
               aria-valuenow={amount}
               aria-valuemax={100}
               aria-valuemin={0}
@@ -79,7 +82,7 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
             </div>
             <div className="jr-receipt-base">
               <span>
-                已接收　{stage.receivedFiles} / {stage.expectedFiles} 个文件
+                {t(settings, 'received', { a: stage.receivedFiles, b: stage.expectedFiles, n: stage.expectedFiles })}
               </span>
               <b>
                 <Reels value={amount} />%
@@ -96,8 +99,8 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
             <Search size={16} />
             <input
               autoFocus
-              aria-label="筛选文件"
-              placeholder="搜索文件或子目录"
+              aria-label={t(settings, 'filterFiles')}
+              placeholder={t(settings, 'searchFilesHint')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -112,7 +115,7 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
             <IconButton
               icon={X}
               size={15}
-              label="清除文件搜索"
+              label={t(settings, 'clearFileSearch')}
               onClick={() => {
                 setQuery('')
                 showSearch(false)
@@ -122,9 +125,9 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
         ) : (
           <>
             <strong>
-              本页记录 <span>{rows.length}</span>
+              {t(settings, 'pageRecords')} <span>{rows.length}</span>
             </strong>
-            <IconButton icon={Search} label="搜索文件" onClick={() => showSearch(true)} size={17} />
+            <IconButton icon={Search} label={t(settings, 'searchFiles')} onClick={() => showSearch(true)} size={17} />
           </>
         )}
       </div>
@@ -132,7 +135,7 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
         <div
           className="jr-queue"
           ref={scroll}
-          aria-label="本页传输记录"
+          aria-label={t(settings, 'pageRecordsAria')}
           onMouseEnter={() => freeze(rows)}
           onMouseLeave={() => {
             if (!active && !scroll.current?.scrollTop) freeze(null)
@@ -141,7 +144,9 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
             if (e.currentTarget.scrollTop > 20 && !held) freeze(rows)
           }}
         >
-          {!matches.length && <div className="jr-empty">{query ? '没有匹配的文件' : '等待当前文件路径'}</div>}
+          {!matches.length && (
+            <div className="jr-empty">{query ? t(settings, 'noMatch') : t(settings, 'waitingPath')}</div>
+          )}
           <AnimatePresence initial={false} mode="popLayout">
             {matches.map((item) => {
               const key = fileKey(item),
@@ -177,7 +182,7 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
                       {live
                         ? f.expectedSize
                           ? percentage(f.receivedSize, f.expectedSize) + '%'
-                          : '接收中'
+                          : t(settings, 'receiving')
                         : formatClock(f.seen)}
                     </time>
                     <ChevronDown size={14} />
@@ -195,7 +200,7 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
         {!!fresh && (
           <button type="button" className="jr-jump" onClick={follow}>
             <ArrowUp size={14} />
-            {fresh} 个新文件
+            {t(settings, 'newFiles', { n: fresh })}
           </button>
         )}
       </div>

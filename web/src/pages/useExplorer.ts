@@ -4,6 +4,8 @@ import type { Side, Device } from '../api'
 import { pathKey, osName } from '../endpoints'
 import { api, errorText } from '../api'
 import { baseName } from '../format'
+import { tr, useLocale } from '../i18n'
+import { syncs } from '../i18n/syncs'
 
 export type Crumb = { name: string; path: string }
 export function trailFor(side: Side, path: string, home: string): Crumb[] {
@@ -11,7 +13,7 @@ export function trailFor(side: Side, path: string, home: string): Crumb[] {
   const sep = win ? '\\' : '/'
   const aliased = !win && side !== 'docker' && !!home && (path === home || path.startsWith(home + '/'))
   let cursor = win ? '' : aliased ? home : '/'
-  const trail = [{ path: cursor, name: win ? '此电脑' : aliased ? '~' : '/' }]
+  const trail = [{ path: cursor, name: win ? tr(syncs, 'thisPcRoot') : aliased ? '~' : '/' }]
   for (const name of path.slice(cursor.length).split(sep).filter(Boolean)) {
     if (cursor && !cursor.endsWith(sep)) cursor += sep
     cursor += name
@@ -23,14 +25,14 @@ export function trailFor(side: Side, path: string, home: string): Crumb[] {
 
 function cleanLocation(side: Side, raw: string, home: string) {
   const typed = raw.trim().replace(/^"(.*)"$/, '$1')
-  if (!typed) throw Error('请填写路径')
+  if (!typed) throw Error(tr(syncs, 'pathRequired'))
   if (side === 'windows') {
     const path = typed.replaceAll('/', '\\').replace(/\\+$/, '')
-    if (!/^[a-z]:(?:\\|$)/i.test(path)) throw Error('请从盘符开始输入，例如 D:\\Work')
+    if (!/^[a-z]:(?:\\|$)/i.test(path)) throw Error(tr(syncs, 'driveLetter'))
     return path.length === 2 ? path + '\\' : path
   }
   const value = typed.replace(/^~(?=\/|$)/, home)
-  if (!value.startsWith('/')) throw Error('路径须以 / 或 ~/ 开头')
+  if (!value.startsWith('/')) throw Error(tr(syncs, 'pathStart'))
   return value.replace(/\/+$/, '') || '/'
 }
 
@@ -44,11 +46,19 @@ export function association(path: string, device: Device, shares: SessionView[])
     for (const target of [v.alpha, v.beta]) {
       if (target.deviceId !== device.id || !target.path) continue
       const known = key(target.path)
-      if (known === dir) return { label: '已同步', share: v.name, reason: '此目录已用于任务「' + v.name + '」' }
-      if (dir.startsWith(known)) return { label: '已同步', share: v.name, reason: '已包含在任务「' + v.name + '」中' }
+      if (known === dir)
+        return { kind: 'synced' as const, label: tr(syncs, 'synced'), share: v.name, reason: tr(syncs, 'syncedIn', { name: v.name }) }
+      if (dir.startsWith(known))
+        return { kind: 'synced' as const, label: tr(syncs, 'synced'), share: v.name, reason: tr(syncs, 'insideSync', { name: v.name }) }
       if (known.startsWith(dir)) parent = v.name
     }
-  if (parent) return { label: '含同步目录', share: parent, reason: '包含任务「' + parent + '」，请选择其他子目录' }
+  if (parent)
+    return {
+      kind: 'parent' as const,
+      label: tr(syncs, 'containsSyncLabel'),
+      share: parent,
+      reason: tr(syncs, 'containsSync', { name: parent }),
+    }
   return null
 }
 type Edit = 'path' | 'mkdir' | 'filter' | ''
@@ -56,6 +66,7 @@ type Visit = { listing: Listing; branch: Listing[]; selected: string; direction:
 type Intent = 'open' | 'up' | 'start' | 'back' | 'forward'
 
 export function useExplorer(device: Device) {
+  useLocale()
   const side = device.os
   const root = ''
   const [visit, setVisit] = useState<Visit | null>(null)

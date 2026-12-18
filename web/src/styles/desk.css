@@ -158,6 +158,17 @@ button {
 .nav-tools .theme-button {
   position: relative;
 }
+/* 语言入口只显示图标，两种语言的按钮等宽。 */
+.nav-tools .locale-button {
+  color: var(--text);
+  font-weight: 600;
+}
+.nav-tools .locale-button svg {
+  transition: transform 0.54s var(--in);
+}
+.nav-tools .locale-button:hover svg {
+  transform: translateY(-1px) scale(1.06);
+}
 .nav-tools .options svg {
   transition: transform 0.72s var(--in);
 }
@@ -235,6 +246,17 @@ button {
 .shelf-heading h1 {
   font-size: 19px;
   font-weight: 615;
+}
+.shelf-heading .short-heading {
+  display: none;
+}
+@media (min-width: 781px) and (max-width: 1130px), (max-width: 420px) {
+  .shelf-heading h1:lang(en) > span:first-child {
+    display: none;
+  }
+  .shelf-heading h1:lang(en) .short-heading {
+    display: inline;
+  }
 }
 .shelf-heading > span {
   font-size: 14px;

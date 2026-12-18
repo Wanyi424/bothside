@@ -635,6 +635,11 @@
   gap: 16px;
   justify-items: start;
 }
+@media (max-width: 400px) {
+  .setup__top .wordmark span {
+    display: none;
+  }
+}
 @media (max-width: 620px) {
   .setup__top-end {
     gap: 4px;

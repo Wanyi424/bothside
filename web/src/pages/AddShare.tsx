@@ -25,6 +25,9 @@ import { useDeviceEditor } from './DeviceEditor'
 import { DirectoryPicker, LocationPair, type Slot } from './DirectoryPicker'
 import { Duration, JobView } from './JobView'
 import { glide } from './art'
+import { useT } from '../i18n'
+import { common } from '../i18n/common'
+import { syncs } from '../i18n/syncs'
 
 function suggestName(path: string) {
   return baseName(path)
@@ -43,6 +46,7 @@ export function AddShare(props: Props) {
 }
 
 function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: () => void }) {
+  const t = useT()
   const { run } = useUI()
   const { shares, ops, settings } = useData()
   const devices = settings?.devices.filter((d) => !d.external) ?? [local]
@@ -166,7 +170,7 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
         await run(() => api.createShare(request, accepted), {
           kind: 'share',
           shareName: request.name,
-          title: '新建同步「' + request.name + '」',
+          title: t(syncs, 'named', { text: t(syncs, 'newSync'), name: request.name }),
           quiet: true,
         }),
       )
@@ -199,8 +203,10 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
     inline: true,
   })
   if (adding) return <Dialog {...editorPage} onBack={editorPage.onClose} />
-  const title =
-    step === 'rules' ? '忽略规则' : !job ? '新建同步' : finished ? '同步已创建' : failed ? '创建失败' : '正在创建同步'
+  const title = t(
+    syncs,
+    step === 'rules' ? 'ignoreRules' : !job ? 'newSync' : finished ? 'syncCreated' : failed ? 'createFailed' : 'creatingSync',
+  )
   const returning = () => {
     setJob('')
     setResult(null)
@@ -208,7 +214,7 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
     refresh((n) => n + 1)
   }
   const needName = both && !clash && !request.name
-  const nameError = invalid || (needName ? '请填写任务名称' : '')
+  const nameError = invalid || (needName ? t(syncs, 'nameRequired') : '')
   const status = step !== 'choose' ? '' : serverError ? 'error' : nameError ? 'name' : warning ? 'warn' : ''
   return (
     <Dialog
@@ -228,36 +234,36 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
       actions={
         op ? (
           <span className="compose-time">
-            {running ? '已用' : '用时'} <Duration begin={op.startedAt} end={op.finishedAt} />
+            {t(syncs, running ? 'elapsed' : 'took')} <Duration begin={op.startedAt} end={op.finishedAt} />
           </span>
         ) : step === 'choose' ? (
           <>
             <Menu
-              label={'同步模式 · ' + modes[mode].title}
+              label={t(syncs, 'syncMode', { mode: modes[mode]().title })}
               icon={ChevronDown}
               size={14}
               className="mode-trigger"
               popupClass="mode-menu"
               items={(Object.keys(modes) as Mode[]).map((key) => ({
-                text: modes[key].title,
-                detail: modes[key].detail,
+                text: modes[key]().title,
+                detail: modes[key]().detail,
                 checked: mode === key,
                 icon: oneWay(key) ? ArrowRight : ArrowLeftRight,
                 onPick: () => setMode(key),
               }))}
             >
-              <span>{modes[mode].title}</span>
+              <span>{modes[mode]().title}</span>
             </Menu>
             <button
               type="button"
               className="pick-rule-trigger"
-              title="忽略规则"
-              aria-label="忽略规则"
+              title={t(syncs, 'ignoreRules')}
+              aria-label={t(syncs, 'ignoreRules')}
               onClick={openRules}
               disabled={running}
             >
               <SlidersHorizontal size={15} />
-              <span>忽略规则</span>
+              <span>{t(syncs, 'ignoreRules')}</span>
               {count > 0 && <b>{count}</b>}
             </button>
           </>
@@ -315,7 +321,7 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
                             refresh((v) => v + 1)
                           }}
                         >
-                          重新检查
+                          {t(syncs, 'checkAgain')}
                         </button>
                       </div>
                     )}
@@ -334,11 +340,14 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
                         />
                         <span>
                           <b>
-                            {mode === 'one-way-replica'
-                              ? '确认镜像方向'
-                              : mode === 'two-way-resolved'
-                                ? '确认冲突处理方式'
-                                : '确认合并两端文件'}
+                            {t(
+                              syncs,
+                              mode === 'one-way-replica'
+                                ? 'confirmMirror'
+                                : mode === 'two-way-resolved'
+                                  ? 'confirmConflict'
+                                  : 'confirmMerge',
+                            )}
                           </b>
                           {warning}
                         </span>
@@ -349,14 +358,14 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
               </div>
               <div className="compose-bottom">
                 <div className="share-name">
-                  <label htmlFor="new-share-name">任务名称</label>
+                  <label htmlFor="new-share-name">{t(syncs, 'syncName')}</label>
                   <div className="pick-name-field" data-error={!!nameError}>
                     <input
                       id="new-share-name"
                       ref={nameField}
                       spellCheck={false}
                       autoComplete="off"
-                      placeholder="随所选文件夹自动填写"
+                      placeholder={t(syncs, 'namePlaceholder')}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       aria-invalid={!!nameError}
@@ -375,7 +384,7 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
                     />
                     {nameOverride !== null && (
                       <IconButton
-                        label="恢复自动命名"
+                        label={t(syncs, 'restoreAutoName')}
                         size={15}
                         icon={RotateCcw}
                         onClick={() => {
@@ -388,7 +397,7 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
                 </div>
                 <div className="compose-actions" data-next={mobileNext}>
                   <Button kind="ghost" onClick={onClose}>
-                    取消
+                    {t(common, 'cancel')}
                   </Button>
                   {mobileNext && (
                     <Button
@@ -396,7 +405,7 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
                       kind="primary"
                       onClick={() => activate(side === 'alpha' ? 'beta' : 'alpha')}
                     >
-                      选择{side === 'alpha' ? '右侧' : '左侧'}目录
+                      {t(syncs, 'chooseSideFolder', { side: t(syncs, side === 'alpha' ? 'right' : 'left') })}
                       <ArrowRight size={15} />
                     </Button>
                   )}
@@ -404,11 +413,11 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
                     {checking ? (
                       <>
                         <LoaderCircle className="spin" size={15} />
-                        检查中
+                        {t(syncs, 'checking')}
                       </>
                     ) : (
                       <>
-                        创建同步
+                        {t(syncs, 'createSync')}
                         <ArrowRight size={16} />
                       </>
                     )}
@@ -431,10 +440,10 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
               </div>
               <div className="dialog-foot">
                 <Button kind="ghost" onClick={() => finishRules(false)}>
-                  取消
+                  {t(common, 'cancel')}
                 </Button>
                 <Button kind="primary" icon={Check} onClick={() => finishRules(true)}>
-                  完成
+                  {t(syncs, 'finish')}
                 </Button>
               </div>
             </motion.div>
@@ -465,7 +474,7 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
                   <JobView op={op} />
                 ) : (
                   <p className={readError ? 'error-line' : 'muted'}>
-                    {readError || summary?.error || '正在读取执行过程'}
+                    {readError || summary?.error || t(syncs, 'readingProgress')}
                   </p>
                 )}
               </div>
@@ -473,23 +482,23 @@ function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: 
                 {finished ? (
                   <>
                     <Button kind="ghost" onClick={onAgain}>
-                      再添加一个
+                      {t(syncs, 'addAnother')}
                     </Button>
                     <Button kind="primary" onClick={onClose}>
-                      完成
+                      {t(syncs, 'finish')}
                     </Button>
                   </>
                 ) : failed ? (
                   <>
                     <Button kind="ghost" onClick={onClose}>
-                      关闭
+                      {t(common, 'close')}
                     </Button>
                     <Button kind="primary" onClick={returning}>
-                      返回修改
+                      {t(syncs, 'backToEdit')}
                     </Button>
                   </>
                 ) : (
-                  <Button onClick={onClose}>在后台继续</Button>
+                  <Button onClick={onClose}>{t(syncs, 'continueBackground')}</Button>
                 )}
               </div>
             </motion.div>

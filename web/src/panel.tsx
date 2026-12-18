@@ -6,6 +6,8 @@ import { useSessions, useSettings, useOverview, sessionsData, settingsData, over
 import { visibleDevices } from './endpoints'
 import { noteOpStarted, onOpFinished, useLive } from './live'
 import { useTheme, useResolvedTheme, setTheme, type ThemePref } from './theme'
+import { useT } from './i18n'
+import { common } from './i18n/common'
 export { errorText } from './api'
 export type Theme = ThemePref
 
@@ -85,6 +87,7 @@ const UiContext = createContext<UI | null>(null)
 export const useUI = () => useContext(UiContext)!
 
 export function PanelProvider({ children }: { children: ReactNode }) {
+  const t = useT()
   const theme = useTheme()
   const dark = useResolvedTheme() === 'dark'
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -143,13 +146,14 @@ export function PanelProvider({ children }: { children: ReactNode }) {
         opts.onFinish?.(op)
         if (!document.querySelector('.journal[open], .composer[open], .device-editor[open]')) {
           const failed = op.status !== 'succeeded'
-          notify(failed ? op.error || op.title + '未完成' : op.title + '已完成', failed, op.id)
+          const message = t(common, failed ? 'opFailed' : 'opDone', { title: op.title })
+          notify(failed && op.error ? op.error : message, failed, op.id)
         }
       })
       if (stop) waiting.current.set(id, stop)
       return id
     },
-    [notify, openActivity],
+    [notify, openActivity, t],
   )
   return (
     <UiContext.Provider value={{ run, theme, dark, setTheme, notify, confirm, activity, openActivity, closeActivity }}>
@@ -159,7 +163,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
           <div className="dialog-body confirm-body">{prompt.body}</div>
           <div className="dialog-foot">
             <Button data-initial-focus onClick={() => prompt.finish(false)}>
-              取消
+              {t(common, 'cancel')}
             </Button>
             <Button kind={prompt.danger ? 'danger' : 'primary'} onClick={() => prompt.finish(true)}>
               {prompt.action}
@@ -174,6 +178,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
 
 function Toast({ notice, dismiss }: { notice: Notice | null; dismiss: () => void }) {
   const { openActivity } = useUI()
+  const t = useT()
   const ref = useCallback((node: HTMLDivElement | null) => {
     if (node && !node.matches(':popover-open')) node.showPopover()
   }, [])
@@ -191,10 +196,10 @@ function Toast({ notice, dismiss }: { notice: Notice | null; dismiss: () => void
             dismiss()
           }}
         >
-          查看
+          {t(common, 'view')}
         </Button>
       )}
-      <IconButton label="关闭提示" icon={X} size={15} onClick={dismiss} />
+      <IconButton label={t(common, 'closeNotice')} icon={X} size={15} onClick={dismiss} />
     </div>
   )
 }

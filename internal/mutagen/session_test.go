@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"bothside/internal/i18n"
 )
 
 // 示例数据按 Mutagen 0.18.1 的输出格式编写：第一个会话对应作者电脑上实际看到的输出，
@@ -28,7 +30,7 @@ const sample = `[
 ]`
 
 func TestParseList(t *testing.T) {
-	list, err := parseList([]byte(sample))
+	list, err := parseList([]byte(sample), i18n.Zh)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +61,7 @@ func TestParseList(t *testing.T) {
 
 func TestParseEmptyList(t *testing.T) {
 	for _, in := range []string{"null", "[]", "null\n"} {
-		list, err := parseList([]byte(in))
+		list, err := parseList([]byte(in), i18n.Zh)
 		if err != nil || len(list) != 0 {
 			t.Errorf("%q：list=%v err=%v", in, list, err)
 		}
@@ -67,7 +69,7 @@ func TestParseEmptyList(t *testing.T) {
 }
 
 func TestParseRejectsGarbage(t *testing.T) {
-	if _, err := parseList([]byte("Started Mutagen daemon\n[]")); err == nil {
+	if _, err := parseList([]byte("Started Mutagen daemon\n[]"), i18n.Zh); err == nil {
 		t.Error("非 JSON 输出应报错")
 	}
 }

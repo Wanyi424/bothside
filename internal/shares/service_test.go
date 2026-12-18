@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/mutagen"
 )
 
@@ -89,13 +90,31 @@ func existing(name, win, mac string, managed bool) mutagen.Session {
 
 func TestCheckName(t *testing.T) {
 	for _, ok := range []string{"demo", "项目-1", "iOS-App2"} {
-		if err := CheckName(ok); err != nil {
+		if err := CheckName(ok, i18n.Zh); err != nil {
 			t.Errorf("%q 应该合法：%v", ok, err)
 		}
 	}
 	for _, bad := range []string{"", "1abc", "-a", "a_b", "a b", "a.b", "defaults", "123e4567-e89b-12d3-a456-426614174000"} {
-		if err := CheckName(bad); err == nil {
+		if err := CheckName(bad, i18n.Zh); err == nil {
 			t.Errorf("%q 应该不合法", bad)
+		}
+	}
+}
+
+func TestLocalizedSyncErrors(t *testing.T) {
+	for _, tc := range []struct {
+		lang i18n.Lang
+		want string
+	}{
+		{i18n.Zh, "读取同步会话失败："},
+		{i18n.En, "Failed to read sync sessions: "},
+	} {
+		ctx := i18n.With(context.Background(), tc.lang)
+		for _, cause := range []error{mutagen.ErrDaemonNotRunning, mutagen.ErrVersionMismatch, errors.New("timeout")} {
+			got := explain(ctx, "读取同步会话", "read sync sessions", cause).Error()
+			if !strings.HasPrefix(got, tc.want) || strings.Contains(got, "%!") {
+				t.Errorf("%s: %q", tc.lang, got)
+			}
 		}
 	}
 }

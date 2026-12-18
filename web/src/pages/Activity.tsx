@@ -27,6 +27,8 @@ import { duration, getTasks, label, pct, timeCost, timeGroup, type Task } from '
 import { Execution } from './Execution'
 import { Transfer } from './Transfer'
 import { spring } from './art'
+import { useT } from '../i18n'
+import { activity } from '../i18n/activity'
 
 type Scope = 'all' | 'running' | 'failed'
 function useOutputSearch(key: string) {
@@ -59,7 +61,7 @@ function match(t: Task, scope: Scope, q: string, ids?: Set<string>) {
   return [
     t.title,
     t.share?.name,
-    label[t.status],
+    label(t.status),
     t.op?.error,
     t.op?.current,
     ...(t.batch?.rows.map((f) => f.path) ?? []),
@@ -94,19 +96,22 @@ function TaskAvatar({ task: t }: { task: Task }) {
 }
 
 function Item({ task: t, active, select }: { task: Task; active: boolean; select: () => void }) {
+  const tr = useT()
   const tone = useTone(t)
   const b = t.batch
   const target = b && t.share ? direction(t.share, b.receiver).to.label : ''
   const second = b
     ? b.stage
-      ? '正在传往 ' + target + ' · ' + pct(b.stage) + '%'
-      : target + ' · ' + (t.status === 'paused' ? '已暂停' : formatClock(t.startedAt))
+      ? tr(activity, 'sendingTo', { name: target, pct: pct(b.stage) })
+      : target +
+        ' · ' +
+        (t.status === 'paused' ? tr(activity, 'paused') : formatClock(t.startedAt))
     : t.op?.status === 'running'
-      ? t.op.current || '正在开始'
+      ? t.op.current || tr(activity, 'starting')
       : t.op
         ? formatClock(t.op.startedAt) +
           ' · ' +
-          (t.status === 'failed' ? '失败 · ' : '') +
+          (t.status === 'failed' ? tr(activity, 'scopeFailed') + ' · ' : '') +
           timeCost(duration(t.op.startedAt, t.op.finishedAt))
         : ''
   const Indicator =
@@ -128,7 +133,7 @@ function Item({ task: t, active, select }: { task: Task; active: boolean; select
       onClick={select}
       aria-current={active ? 'true' : undefined}
       data-status={t.status}
-      aria-label={t.title + '，' + second}
+      aria-label={tr(activity, 'taskLabel', { title: t.title, second })}
       data-job={t.id}
     >
       {active && <motion.span className="jr-selected" layoutId="jr-highlight" transition={spring} />}
@@ -146,6 +151,7 @@ function Item({ task: t, active, select }: { task: Task; active: boolean; select
 }
 
 function Detail({ task: t, retry, jump }: { task: Task; retry: () => void; jump: (v: SessionView) => void }) {
+  const tr = useT()
   const { testing } = useData()
   const { op, error } = useOp(t.op?.id)
   const tone = useTone(t)
@@ -160,7 +166,7 @@ function Detail({ task: t, retry, jump }: { task: Task; retry: () => void; jump:
         <Execution task={t} op={op} retry={retry} jump={show} testing={testing} />
       ) : (
         <div className="jr-empty" role="status">
-          {error || '正在读取执行过程'}
+          {error || tr(activity, 'loadingRun')}
         </div>
       )}
     </div>
@@ -169,6 +175,7 @@ function Detail({ task: t, retry, jump }: { task: Task; retry: () => void; jump:
 
 type BoardProps = { initial: string; remember: (id: string) => void; jump: (v: SessionView) => void }
 function Journal({ initial, remember, jump }: BoardProps) {
+  const t = useT()
   const { run, closeActivity } = useUI()
   const { shares, ops, files } = useData()
   const reduce = useReducedMotion()
@@ -191,9 +198,9 @@ function Journal({ initial, remember, jump }: BoardProps) {
   const current = visible.find((t) => t.id === picked) ?? visible[0]
   const active = current?.id
   const scopes: { key: Scope; name: string }[] = [
-    { key: 'all', name: '全部' },
-    { key: 'running', name: '进行中' },
-    { key: 'failed', name: '失败' },
+    { key: 'all', name: t(activity, 'scopeAll') },
+    { key: 'running', name: t(activity, 'scopeRunning') },
+    { key: 'failed', name: t(activity, 'scopeFailed') },
   ]
   function pick(id: string) {
     const i = tasks.findIndex((t) => t.id === id)
@@ -217,7 +224,7 @@ function Journal({ initial, remember, jump }: BoardProps) {
     try {
       const opId = await run(() => api.testConnection(current?.op?.deviceId ?? ''), {
         kind: 'check',
-        title: '测试连接',
+        title: t(activity, 'testConnection'),
         quiet: true,
       })
       setFailure('')
@@ -298,8 +305,8 @@ function Journal({ initial, remember, jump }: BoardProps) {
   const caption = folder ? (
     <button
       className="jr-restrict"
-      title="显示全部目录"
-      aria-label={'清除目录筛选 ' + displayName(folder)}
+      title={t(activity, 'showAllFolders')}
+      aria-label={t(activity, 'clearFolderFilter', { name: displayName(folder) })}
       type="button"
       onClick={() => setTargetId('')}
     >
@@ -310,7 +317,7 @@ function Journal({ initial, remember, jump }: BoardProps) {
   const tools = (
     <>
       {caption}
-      <div className="jr-filters" aria-label="活动状态" role="group">
+      <div className="jr-filters" aria-label={t(activity, 'activityStatus')} role="group">
         {scopes.map((s) => (
           <button
             type="button"
@@ -343,8 +350,8 @@ function Journal({ initial, remember, jump }: BoardProps) {
               <Search size={16} />
               <input
                 ref={input}
-                placeholder="搜索目录、操作或输出"
-                aria-label="搜索活动"
+                placeholder={t(activity, 'searchActivityPlaceholder')}
+                aria-label={t(activity, 'searchActivity')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -354,7 +361,7 @@ function Journal({ initial, remember, jump }: BoardProps) {
         <IconButton
           icon={searching ? X : Search}
           size={18}
-          label={searching ? '关闭搜索' : '搜索活动 (/)'}
+          label={searching ? t(activity, 'closeSearch') : t(activity, 'searchActivityKey')}
           onClick={() => search(!searching)}
         />
       </div>
@@ -366,10 +373,10 @@ function Journal({ initial, remember, jump }: BoardProps) {
       title={
         <>
           <History size={21} />
-          活动
+          {t(activity, 'title')}
         </>
       }
-      label="活动"
+      label={t(activity, 'title')}
       variant="drawer"
       actions={tools}
       onClose={() => {
@@ -380,7 +387,7 @@ function Journal({ initial, remember, jump }: BoardProps) {
       <div className="jr-workspace" data-empty={!current}>
         {current ? (
           <>
-            <div className="jr-sidebar" ref={list} role="navigation" aria-label="活动列表" onKeyDown={handleArrows}>
+            <div className="jr-sidebar" ref={list} role="navigation" aria-label={t(activity, 'activityList')} onKeyDown={handleArrows}>
               {visible.map((task, i) => {
                 const group = timeGroup(task)
                 return (
@@ -431,17 +438,17 @@ function Journal({ initial, remember, jump }: BoardProps) {
             <span>
               {key
                 ? !found
-                  ? '正在搜索'
-                  : found.error || '没有匹配的活动'
+                  ? t(activity, 'searching')
+                  : found.error || t(activity, 'noMatch')
                 : scope === 'running'
-                  ? '当前没有正在进行的任务'
+                  ? t(activity, 'nothingRunning')
                   : scope === 'failed'
-                    ? '没有失败记录'
-                    : '还没有操作记录'}
+                    ? t(activity, 'noFailures')
+                    : t(activity, 'noHistory')}
             </span>
             {!!all.length && (
               <Button small onClick={reset}>
-                查看全部
+                {t(activity, 'viewAll')}
               </Button>
             )}
           </div>

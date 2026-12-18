@@ -12,13 +12,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 )
 
@@ -77,15 +77,16 @@ func (c *Cmd) Run() error {
 	for _, w := range writers {
 		w.Flush()
 	}
-	took := fmt.Sprintf("%.1f 秒", time.Since(start).Seconds())
+	lang := i18n.From(c.ctx)
+	took := lang.F("%.1f 秒", "%.1fs", time.Since(start).Seconds())
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
-		log.Log(ops.KindInfo, "↳ 完成，用时 "+took)
+		log.Log(ops.KindInfo, lang.F("↳ 完成，用时 %s", "↳ Completed in %s", took))
 	case errors.As(err, &exitErr):
-		log.Log(ops.KindWarn, fmt.Sprintf("↳ 退出代码 %d，用时 %s", exitErr.ExitCode(), took))
+		log.Log(ops.KindWarn, lang.F("↳ 退出代码 %d，用时 %s", "↳ Exit code %d after %s", exitErr.ExitCode(), took))
 	default:
-		log.Log(ops.KindWarn, "↳ 无法运行："+err.Error())
+		log.Log(ops.KindWarn, lang.T("↳ 无法运行：", "↳ Could not run command: ")+err.Error())
 	}
 	return err
 }

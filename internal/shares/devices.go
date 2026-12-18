@@ -2,6 +2,7 @@ package shares
 
 import (
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/sessions"
 	"context"
 	"errors"
@@ -16,26 +17,26 @@ func (s *Service) RemoveDevice(ctx context.Context, id string) error {
 	cfg := s.Store.Get()
 	d, ok := cfg.Device(id)
 	if !ok || d.Method == "local" {
-		return errors.New("无法移除这台设备")
+		return errors.New(i18n.T(ctx, "无法移除这台设备", "This device cannot be removed"))
 	}
 	for _, share := range cfg.Shares {
 		a, b := share.Locations()
 		if a.DeviceID == id || b.DeviceID == id {
-			return fmt.Errorf("任务「%s」仍在使用这个连接", share.Name)
+			return fmt.Errorf("%s", i18n.F(ctx, "任务「%s」仍在使用这个连接", "The task \"%s\" still uses this connection", share.Name))
 		}
 	}
 	list, err := s.Mutagen.List(ctx)
 	if err != nil {
-		return explain("核对同步会话", err)
+		return explain(ctx, "核对同步会话", "check sync sessions", err)
 	}
 	for _, session := range list {
 		a, _ := sessions.Resolve(session.Alpha, cfg)
 		b, _ := sessions.Resolve(session.Beta, cfg)
 		if a.ID == id || b.ID == id {
-			return fmt.Errorf("同步会话「%s」仍在使用这个连接", session.Name)
+			return fmt.Errorf("%s", i18n.F(ctx, "同步会话「%s」仍在使用这个连接", "The sync session \"%s\" still uses this connection", session.Name))
 		}
 	}
-	return s.Store.Update(func(c *config.Config) {
+	return s.Store.UpdateWithLang(i18n.From(ctx), func(c *config.Config) {
 		if id == config.LegacyMacID {
 			c.Mac = config.Mac{}
 			c.Windows.MacSideAlias = ""

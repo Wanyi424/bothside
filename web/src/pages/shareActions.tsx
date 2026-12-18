@@ -20,8 +20,11 @@ import { goTo, parseRoute } from '../route'
 import { displayName, shareKey } from '../status'
 import { Menu, type MenuOption } from '../ui/controls'
 import { useMarks } from './Marks'
+import { useT } from '../i18n'
+import { syncs } from '../i18n/syncs'
 
 export function useShareActions(v: SessionView) {
+  const t = useT()
   const { notify, confirm, run } = useUI()
   const { settings, overview, session } = useData()
   const stopped = overview?.syncService.state === 'error'
@@ -34,13 +37,13 @@ export function useShareActions(v: SessionView) {
       kind === 'resume' &&
       v.state === 'halted' &&
       !(await confirm({
-        title: '恢复「' + name + '」的同步？',
-        action: '恢复同步',
+        title: t(syncs, 'resumeTitle', { name }),
+        action: t(syncs, 'resumeSync'),
         danger: true,
         body: (
           <>
             <p>{v.stateHint}</p>
-            <p>请确认两边的文件都已检查并备份。恢复后，删除操作也可能同步到另一端。</p>
+            <p>{t(syncs, 'resumeBody')}</p>
           </>
         ),
       }))
@@ -51,13 +54,13 @@ export function useShareActions(v: SessionView) {
       if (kind === 'flush' && settings?.waitForSync) {
         await run(() => api.waitForSync(v.id), {
           kind: 'share',
-          title: '同步并等待「' + name + '」',
+          title: t(syncs, 'named', { text: t(syncs, 'syncAndWait'), name }),
           shareName: v.name,
         })
         return
       }
       await api[kind](v.id)
-      notify({ pause: '已暂停', resume: '已恢复', flush: '正在检查' }[kind] + '「' + name + '」')
+      notify(t(syncs, 'named', { text: t(syncs, kind === 'pause' ? 'paused' : kind === 'resume' ? 'resumed' : 'checkingState'), name }))
       await sessionsData.reload()
     } catch (e) {
       notify(errorText(e), true)
@@ -77,16 +80,16 @@ export function useShareActions(v: SessionView) {
     if (route.page === 'share' && route.id === shareKey(v)) goTo({ page: 'sync', device: route.device }, true)
   }
   const remove = async () => {
-    const text = v.missing ? '移除记录' : '移除同步'
+    const text = t(syncs, v.missing ? 'removeRecord' : 'removeSync')
     if (
       !(await confirm({
-        title: text + '「' + name + '」？',
+        title: t(syncs, 'namedQuestion', { text, name }),
         action: text,
         danger: true,
         body: (
           <>
-            <p>{v.missing ? '只移除配置中的共享记录，两边的文件都会保留。' : '只停止同步，两端文件都会保留。'}</p>
-            {!v.managed && <p>此操作会终止原有的 Mutagen 会话。</p>}
+            <p>{t(syncs, v.missing ? 'removeRecordBody' : 'removeSyncBody')}</p>
+            {!v.managed && <p>{t(syncs, 'endsMutagen')}</p>}
             <div className="path-pair">
               <code>
                 {v.alpha.label} · {v.alpha.path}
@@ -103,14 +106,14 @@ export function useShareActions(v: SessionView) {
     try {
       if (v.missing) {
         await api.removeMissing(v.name)
-        notify('已移除「' + name + '」的记录')
+        notify(t(syncs, 'removedRecord', { name }))
         back()
         await sessionsData.reload()
       } else {
         await run(() => api.deleteSession(v.id), {
           kind: 'share',
           shareName: v.name,
-          title: '删除「' + name + '」',
+          title: t(syncs, 'named', { text: t(syncs, 'removeSync'), name }),
           onFinish: (op) => {
             if (op.status === 'succeeded') back()
           },
@@ -124,9 +127,9 @@ export function useShareActions(v: SessionView) {
     if (
       !v.missing &&
       !(await confirm({
-        title: '接管「' + name + '」？',
-        body: 'bothside 将沿用原设置重建同步会话。两边的文件都会保留。',
-        action: '接管',
+        title: t(syncs, 'takeOverTitle', { name }),
+        body: t(syncs, 'takeOverBody'),
+        action: t(syncs, 'takeOver'),
       }))
     )
       return
@@ -134,7 +137,7 @@ export function useShareActions(v: SessionView) {
       await run(() => (v.missing ? api.recreate(v.name) : api.adopt(v.id)), {
         kind: 'share',
         shareName: v.name,
-        title: (v.missing ? '重新创建' : '接管') + '「' + name + '」',
+        title: t(syncs, 'named', { text: t(syncs, v.missing ? 'recreate' : 'takeOver'), name }),
       })
     } catch (e) {
       notify(errorText(e), true)
@@ -151,17 +154,20 @@ export function useShareActions(v: SessionView) {
           : v.state === 'syncing'
             ? 'pause'
             : 'flush'
-  const label = {
-    start: '启动服务',
-    connect: '检查连接',
-    recreate: '重新创建',
-    resume: '恢复同步',
-    pause: '暂停同步',
-    flush: settings?.waitForSync ? '同步并等待' : '立即同步',
-  }[primary]
+  const labelKeys = {
+    start: 'startService',
+    connect: 'checkConnection',
+    recreate: 'recreate',
+    resume: 'resumeSync',
+    pause: 'pauseSync',
+    flush: settings?.waitForSync ? 'syncAndWait' : 'syncNow',
+  } as const
+  const label = t(syncs, labelKeys[primary])
   const act = () => {
     if (primary === 'start')
-      return run(api.startDaemon, { kind: 'daemon', title: '启动同步服务' }).catch((e) => notify(errorText(e), true))
+      return run(api.startDaemon, { kind: 'daemon', title: t(syncs, 'startServiceOp') }).catch((e) =>
+        notify(errorText(e), true),
+      )
     if (primary === 'connect') return goTo({ page: 'connection', id: offline?.id })
     return primary === 'recreate' ? repair() : quick(primary)
   }
@@ -171,6 +177,7 @@ export function useShareActions(v: SessionView) {
 export type Actions = ReturnType<typeof useShareActions>
 
 export function ShareMenu({ v, actions, onRules }: { v: SessionView; actions: Actions; onRules: () => void }) {
+  const t = useT()
   const { quick, remove, repair, folder, busy } = actions
   const { session, settings, overview } = useData()
   const stopped = overview?.syncService.state !== 'ok'
@@ -180,36 +187,39 @@ export function ShareMenu({ v, actions, onRules }: { v: SessionView; actions: Ac
   if (actions.readOnly)
     return (
       <Menu
-        label={displayName(v) + ' 的更多操作'}
+        label={t(syncs, 'moreActions', { name: displayName(v) })}
         icon={Ellipsis}
-        items={[{ text: '目录活动', icon: History, onPick: () => openActivity('share:' + shareKey(v)) }]}
+        items={[{ text: t(syncs, 'folderActivity'), icon: History, onPick: () => openActivity('share:' + shareKey(v)) }]}
       />
     )
-  if (stopped) items.push({ text: '启动同步服务', icon: Play, onPick: actions.act })
-  else if (v.missing) items.push({ text: '重新创建', icon: RotateCw, onPick: repair })
+  if (stopped) items.push({ text: t(syncs, 'startServiceOp'), icon: Play, onPick: actions.act })
+  else if (v.missing) items.push({ text: t(syncs, 'recreate'), icon: RotateCw, onPick: repair })
   else {
     if (!v.paused && v.state !== 'halted')
       items.push({
-        text: settings?.waitForSync ? '同步并等待' : '立即同步',
+        text: t(syncs, settings?.waitForSync ? 'syncAndWait' : 'syncNow'),
         icon: RefreshCw,
         onPick: () => quick('flush'),
         disabled: busy || v.state === 'syncing' || v.state === 'disconnected',
       })
     items.push(
       v.paused || v.state === 'halted'
-        ? { text: '恢复同步', icon: Play, onPick: () => quick('resume'), disabled: busy }
-        : { text: '暂停同步', icon: Pause, onPick: () => quick('pause'), disabled: busy },
+        ? { text: t(syncs, 'resumeSync'), icon: Play, onPick: () => quick('resume'), disabled: busy }
+        : { text: t(syncs, 'pauseSync'), icon: Pause, onPick: () => quick('pause'), disabled: busy },
     )
-    if (!v.managed && v.adoptable) items.push({ text: '接管会话', icon: UserRoundCheck, onPick: repair })
+    if (!v.managed && v.adoptable) items.push({ text: t(syncs, 'takeOverSession'), icon: UserRoundCheck, onPick: repair })
   }
-  items.push({ text: '目录活动', icon: History, onPick: () => openActivity('share:' + shareKey(v)) })
-  items.push({ text: '目录标识', icon: Shapes, onPick: () => pick(v) })
-  if (v.managed && !v.missing) items.push({ text: '忽略规则', icon: ListFilter, onPick: onRules })
+  items.push({ text: t(syncs, 'folderActivity'), icon: History, onPick: () => openActivity('share:' + shareKey(v)) })
+  items.push({ text: t(syncs, 'folderMarks'), icon: Shapes, onPick: () => pick(v) })
+  if (v.managed && !v.missing) items.push({ text: t(syncs, 'ignoreRules'), icon: ListFilter, onPick: onRules })
   if (!session.remote && !v.missing) {
     const locals = [v.alpha, v.beta].filter((ep) => ep.os === 'windows')
     locals.forEach((ep, i) =>
       items.push({
-        text: locals.length === 1 ? '在资源管理器中打开' : '打开' + (i ? '右侧' : '左侧') + '目录',
+        text:
+          locals.length === 1
+            ? t(syncs, 'openInExplorer')
+            : t(syncs, 'openSideFolder', { side: t(syncs, i ? 'right' : 'left') }),
         icon: FolderOpen,
         onPick: () => folder(ep.path),
       }),
@@ -217,11 +227,11 @@ export function ShareMenu({ v, actions, onRules }: { v: SessionView; actions: Ac
   }
   items.push({
     disabled: stopped,
-    text: v.missing ? '移除记录' : '移除同步',
+    text: t(syncs, v.missing ? 'removeRecord' : 'removeSync'),
     icon: v.missing ? Trash2 : Unlink2,
     onPick: remove,
     divider: true,
     danger: true,
   })
-  return <Menu label={displayName(v) + ' 的更多操作'} items={items} icon={Ellipsis} size={21} />
+  return <Menu label={t(syncs, 'moreActions', { name: displayName(v) })} items={items} icon={Ellipsis} size={21} />
 }

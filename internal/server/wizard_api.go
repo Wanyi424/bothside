@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"bothside/internal/i18n"
 	"bothside/internal/wizard"
 )
 
@@ -15,22 +16,22 @@ func (s *Server) routeWizard(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/wizard/{step}/run", localOnly(s.handleWizardRun))
 }
 
-func (s *Server) wizardOrError(w http.ResponseWriter) *wizard.Wizard {
+func (s *Server) wizardOrError(w http.ResponseWriter, r *http.Request) *wizard.Wizard {
 	if s.opts.Wizard == nil {
-		writeError(w, http.StatusServiceUnavailable, "设置向导不可用")
+		writeErr(w, r, http.StatusServiceUnavailable, "设置向导不可用", "The setup wizard is unavailable")
 	}
 	return s.opts.Wizard
 }
 
 func (s *Server) handleWizardState(w http.ResponseWriter, r *http.Request) {
-	if wz := s.wizardOrError(w); wz != nil {
-		writeJSON(w, http.StatusOK, wz.State())
+	if wz := s.wizardOrError(w, r); wz != nil {
+		writeJSON(w, http.StatusOK, wz.State(i18n.From(r.Context())))
 	}
 }
 
 // handleWizardCheck 从某一步开始检测（取消正在进行的检测）。
 func (s *Server) handleWizardCheck(w http.ResponseWriter, r *http.Request) {
-	wz := s.wizardOrError(w)
+	wz := s.wizardOrError(w, r)
 	if wz == nil {
 		return
 	}
@@ -43,7 +44,7 @@ func (s *Server) handleWizardCheck(w http.ResponseWriter, r *http.Request) {
 	if req.From == "" {
 		req.From = wizard.StepPassword
 	}
-	op, err := wz.StartCheck(req.From)
+	op, err := wz.StartCheck(req.From, i18n.From(r.Context()))
 	if err != nil {
 		writeWizardError(w, err)
 		return
@@ -52,16 +53,16 @@ func (s *Server) handleWizardCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleWizardRun(w http.ResponseWriter, r *http.Request) {
-	wz := s.wizardOrError(w)
+	wz := s.wizardOrError(w, r)
 	if wz == nil {
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "请求内容格式不正确")
+		writeErr(w, r, http.StatusBadRequest, "请求内容格式不正确", "The request body is not valid JSON")
 		return
 	}
-	op, err := wz.StartRun(r.PathValue("step"), json.RawMessage(body), !isRemote(r))
+	op, err := wz.StartRun(r.PathValue("step"), json.RawMessage(body), !isRemote(r), i18n.From(r.Context()))
 	if err != nil {
 		writeWizardError(w, err)
 		return

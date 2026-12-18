@@ -10,6 +10,7 @@ import (
 
 	"bothside/internal/config"
 	"bothside/internal/elevated"
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/system"
 	"bothside/internal/tailscale"
@@ -51,7 +52,7 @@ func waitOp(t *testing.T, op *ops.Op) {
 
 func statuses(w *Wizard) map[string]string {
 	m := map[string]string{}
-	for _, s := range w.State().Steps {
+	for _, s := range w.State(i18n.Zh).Steps {
 		m[s.ID] = s.Status
 	}
 	return m
@@ -64,7 +65,7 @@ func running() (tailscale.Status, error) {
 // 检测遇到第一个没完成的步骤就停下，后面的步骤标为"等前一项完成"，不再白白等待。
 func TestCheckStopsAtFirstPendingStep(t *testing.T) {
 	w := newWizard(t, func(context.Context) (tailscale.Status, error) { return running() })
-	op, err := w.StartCheck(StepPassword)
+	op, err := w.StartCheck(StepPassword, i18n.Zh)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestCheckStopsAtFirstPendingStep(t *testing.T) {
 			t.Fatalf("%s：%s，应为 waiting", s.ID, st[s.ID])
 		}
 	}
-	if got := w.State(); got.Busy || got.OpID != op.ID() || got.Steps[0].CheckedAt == nil {
+	if got := w.State(i18n.Zh); got.Busy || got.OpID != op.ID() || got.Steps[0].CheckedAt == nil {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -101,7 +102,7 @@ func TestNewCheckReplacesRunningCheck(t *testing.T) {
 	if err := w.Store.Update(func(c *config.Config) { c.Panel.PasswordHash = "x" }); err != nil {
 		t.Fatal(err)
 	}
-	first, _ := w.StartCheck(StepPassword)
+	first, _ := w.StartCheck(StepPassword, i18n.Zh)
 	deadline := time.Now().Add(2 * time.Second)
 	for statuses(w)[StepTailscale] != StatusChecking {
 		if time.Now().After(deadline) {
@@ -111,7 +112,7 @@ func TestNewCheckReplacesRunningCheck(t *testing.T) {
 	}
 
 	slow.Store(false)
-	second, err := w.StartCheck(StepTailscale)
+	second, err := w.StartCheck(StepTailscale, i18n.Zh)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,14 +140,14 @@ func TestRunIsExclusive(t *testing.T) {
 		<-block
 		return running()
 	})
-	op, err := w.StartRun(StepMac, []byte(`{"ip":"100.1.1.1","user":"me"}`), true)
+	op, err := w.StartRun(StepMac, []byte(`{"ip":"100.1.1.1","user":"me"}`), true, i18n.Zh)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.StartCheck(StepPassword); !errors.As(err, new(*BusyError)) {
+	if _, err := w.StartCheck(StepPassword, i18n.Zh); !errors.As(err, new(*BusyError)) {
 		t.Fatalf("检测：%v", err)
 	}
-	if _, err := w.StartRun(StepSync, nil, true); !errors.As(err, new(*BusyError)) {
+	if _, err := w.StartRun(StepSync, nil, true, i18n.Zh); !errors.As(err, new(*BusyError)) {
 		t.Fatalf("执行：%v", err)
 	}
 	close(block)
@@ -155,14 +156,14 @@ func TestRunIsExclusive(t *testing.T) {
 	if op.Status() != ops.Failed || op.Err() == "" {
 		t.Fatalf("%s %q", op.Status(), op.Err())
 	}
-	if _, err := w.StartCheck(StepPassword); err != nil {
+	if _, err := w.StartCheck(StepPassword, i18n.Zh); err != nil {
 		t.Fatalf("执行结束后应能检测：%v", err)
 	}
 }
 
 func TestWindowsSSHNeedsLocal(t *testing.T) {
 	w := newWizard(t, func(context.Context) (tailscale.Status, error) { return running() })
-	if _, err := w.StartRun(StepWindowsSSH, nil, false); !errors.Is(err, ErrNeedsLocal) {
+	if _, err := w.StartRun(StepWindowsSSH, nil, false, i18n.Zh); !errors.Is(err, ErrNeedsLocal) {
 		t.Fatalf("%v", err)
 	}
 }

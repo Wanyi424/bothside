@@ -39,6 +39,8 @@
   position: absolute;
   top: 24px;
   right: max(5vw, 16px);
+  display: flex;
+  gap: 8px;
 }
 .login__card {
   width: min(344px, 100%);

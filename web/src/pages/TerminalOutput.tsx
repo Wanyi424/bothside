@@ -4,8 +4,12 @@ import { IconButton, copyText } from '../ui/controls'
 import { formatClock, formatTime } from '../format'
 import type { OpLine, OpSnapshot } from '../api'
 import { label, logText, stepOf } from './tasks'
+import { useT } from '../i18n'
+import { common } from '../i18n/common'
+import { activity } from '../i18n/activity'
 
 const Line = memo(function Line({ line }: { line: OpLine }) {
+  useT()
   const cmd = line.kind === 'cmd'
   const error = line.kind === 'error' || line.kind === 'err'
   const binary = cmd ? line.text.match(/^\S+/)?.[0] : undefined
@@ -33,6 +37,7 @@ const Line = memo(function Line({ line }: { line: OpLine }) {
 
 type Props = { op: OpSnapshot; step?: number; reset?: () => void; large?: boolean; expand?: () => void }
 export const TerminalOutput = memo(function TerminalOutput({ op, step = -1, reset, large = false, expand }: Props) {
+  const t = useT()
   const [follow, setFollow] = useState(true)
   const [copied, setCopied] = useState<'yes' | 'error' | ''>('')
   const box = useRef<HTMLDivElement>(null)
@@ -56,7 +61,7 @@ export const TerminalOutput = memo(function TerminalOutput({ op, step = -1, rese
     if (node && follow && live) node.scrollTop = node.scrollHeight
   }, [op.lastSeq, follow, live, large])
   const copy = async () => {
-    const prefix = [op.title, formatTime(op.startedAt), label[op.status], selected?.title].filter(Boolean).join(' · ')
+    const prefix = [op.title, formatTime(op.startedAt), label(op.status), selected?.title].filter(Boolean).join(' · ')
     const text = [prefix, ...lines.map(logText)]
     if (op.error && !lines.some((l) => l.text === op.error) && (!selected || selected.status === 'failed'))
       text.push(op.error)
@@ -67,26 +72,31 @@ export const TerminalOutput = memo(function TerminalOutput({ op, step = -1, rese
       setCopied('error')
     }
   }
-  const text = copied === 'yes' ? '已复制' : copied === 'error' ? '请手动复制' : selected ? '复制这一步' : '复制全部'
+  const text =
+    copied === 'yes'
+      ? t(common, 'copied')
+      : copied === 'error'
+        ? t(activity, 'copyManually')
+        : t(activity, selected ? 'copyStep' : 'copyAll')
   return (
-    <section className="jr-terminal dark-theme" data-large={large} aria-label="终端输出">
+    <section className="jr-terminal dark-theme" data-large={large} aria-label={t(activity, 'terminalOutput')}>
       <div className="jr-terminal-top">
         <Terminal size={17} className="cli-sign" />
-        <strong>终端</strong>
-        {live && <i className="terminal-live" title="正在接收输出" aria-label="实时输出" />}
+        <strong>{t(activity, 'terminal')}</strong>
+        {live && <i className="terminal-live" title={t(activity, 'receivingOutput')} aria-label={t(activity, 'liveOutput')} />}
         {selected ? (
           <button
             type="button"
             className="jr-step-remove"
             onClick={reset}
-            title="查看全部输出"
-            aria-label={'已筛选 ' + selected.title + '，点击查看全部输出'}
+            title={t(activity, 'viewAllOutput')}
+            aria-label={t(activity, 'filteredTo', { title: selected.title })}
           >
             <span className="ellipsis">{selected.title}</span>
             <X size={13} />
           </button>
         ) : (
-          <small className="jr-lines-total">{lines.length} 条</small>
+          <small className="jr-lines-total">{t(activity, 'lineCount', { n: lines.length })}</small>
         )}
         <button
           type="button"
@@ -101,7 +111,7 @@ export const TerminalOutput = memo(function TerminalOutput({ op, step = -1, rese
         </button>
         {expand && (
           <IconButton
-            label={large ? '返回步骤' : '放大输出'}
+            label={t(activity, large ? 'backToSteps' : 'expandOutput')}
             size={15}
             icon={large ? Minimize2 : Maximize2}
             onClick={expand}
@@ -111,7 +121,7 @@ export const TerminalOutput = memo(function TerminalOutput({ op, step = -1, rese
       <div className="jr-output-wrap">
         <div
           className="jr-output"
-          aria-label="操作输出"
+          aria-label={t(activity, 'operationOutput')}
           tabIndex={0}
           ref={box}
           onScroll={(e) => {
@@ -119,9 +129,14 @@ export const TerminalOutput = memo(function TerminalOutput({ op, step = -1, rese
             setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 22)
           }}
         >
-          {!!op.dropped && <p className="jr-dim">更早的 {op.dropped} 行已省略</p>}
+          {!!op.dropped && <p className="jr-dim">{t(activity, 'linesOmitted', { n: op.dropped })}</p>}
           {!lines.length && (
-            <p className="jr-dim">{live ? '等待新输出…' : selected ? '这一步没有单独输出' : '没有终端输出'}</p>
+            <p className="jr-dim">
+              {t(
+                activity,
+                live ? 'waitingOutput' : selected ? 'stepNoOutput' : 'noTerminalOutput',
+              )}
+            </p>
           )}
           <div key={step} className="jr-output-list">
             {lines.map((l) => (
@@ -144,7 +159,7 @@ export const TerminalOutput = memo(function TerminalOutput({ op, step = -1, rese
             }}
           >
             <ArrowDown size={13} />
-            跳到最新
+            {t(activity, 'jumpToLatest')}
           </button>
         )}
       </div>

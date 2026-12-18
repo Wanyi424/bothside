@@ -82,6 +82,11 @@
   gap: 2px;
   flex: none;
 }
+/* 英文的筛选标签比中文长，收窄内边距，避免在抽屉里被裁掉。 */
+html[lang='en'] .jr-filters button {
+  padding: 0 9px;
+  gap: 5px;
+}
 .jr-filters button {
   position: relative;
   isolation: isolate;

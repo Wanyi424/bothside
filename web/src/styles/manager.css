@@ -489,6 +489,7 @@
   border-top: 1px solid var(--line);
 }
 .connection-foot {
+  flex-wrap: wrap;
   min-height: 65px;
   border-top: 1px solid var(--line);
   padding: 11px var(--detail-pad);
@@ -679,6 +680,14 @@
     background: var(--hover);
   }
 }
+@media (max-width: 480px) {
+  .connection-foot:lang(en) .check-time {
+    flex-basis: 100%;
+  }
+  .connection-foot:lang(en) .view-device-tasks {
+    margin-left: auto;
+  }
+}
 @media (max-width: 415px) {
   .dialog.manager[data-flow='manager'] {
     --detail-pad: 16px;
@@ -726,9 +735,6 @@
   }
   .manager .flow-page[data-page='manager'] > .dialog-head {
     gap: 6px;
-  }
-  .connection-foot {
-    flex-wrap: wrap;
   }
   .connection-foot .check-time {
     width: 100%;

@@ -1,4 +1,5 @@
 import type { Device, Mode, SessionView, Location, SessionSide, Side } from './api'
+import { define, tr } from './i18n'
 
 export const local: Device = {
   id: 'local',
@@ -18,17 +19,30 @@ export const osName: Record<Side, string> = {
   docker: 'Docker',
   ssh: 'SSH',
 }
-export const via: Record<Device['method'], string> = {
-  local: '本机',
-  ssh: 'SSH',
-  tailscale: 'Tailscale',
-  docker: 'Docker',
-}
-export const modes: Record<Mode, { title: string; detail: string }> = {
-  'two-way-safe': { title: '安全双向', detail: '保留两端冲突，等待手动处理' },
-  'two-way-resolved': { title: '双向 · 左侧优先', detail: '冲突时用左侧版本覆盖右侧' },
-  'one-way-safe': { title: '安全单向', detail: '从左到右，保留右侧的独立修改' },
-  'one-way-replica': { title: '单向镜像', detail: '按左侧镜像，删除右侧多余文件' },
+
+export const text = define({
+  viaLocal: ['本机', 'This PC'],
+  modeSafeTwoWayTitle: ['安全双向', 'Two-way (safe)'],
+  modeSafeTwoWayDetail: ['保留两端冲突，等待手动处理', 'Keeps both versions if changes conflict'],
+  modeTwoWayTitle: ['双向 · 左侧优先', 'Two-way (prefer left)'],
+  modeTwoWayDetail: ['冲突时用左侧版本覆盖右侧', 'Uses the left side for conflicts, including deletions'],
+  modeSafeOneWayTitle: ['安全单向', 'One-way (safe)'],
+  modeSafeOneWayDetail: ['从左到右，保留右侧的独立修改', 'Syncs left to right and protects edits on the right'],
+  modeMirrorTitle: ['单向镜像', 'One-way mirror'],
+  modeMirrorDetail: ['按左侧镜像，删除右侧多余文件', 'Overwrites changes and deletes extra files on the right'],
+  thisPc: ['本机 ', 'This PC '],
+  leftSide: [' · 左侧', ' · left'],
+  rightSide: [' · 右侧', ' · right'],
+})
+
+// via 和 modes 按当前语言取值，调用方所在组件需要用 useT() 订阅语言变化。
+const methods = { ssh: 'SSH', tailscale: 'Tailscale', docker: 'Docker' }
+export const via = (method: Device['method']) => (method === 'local' ? tr(text, 'viaLocal') : methods[method])
+export const modes: Record<Mode, () => { title: string; detail: string }> = {
+  'two-way-safe': () => ({ title: tr(text, 'modeSafeTwoWayTitle'), detail: tr(text, 'modeSafeTwoWayDetail') }),
+  'two-way-resolved': () => ({ title: tr(text, 'modeTwoWayTitle'), detail: tr(text, 'modeTwoWayDetail') }),
+  'one-way-safe': () => ({ title: tr(text, 'modeSafeOneWayTitle'), detail: tr(text, 'modeSafeOneWayDetail') }),
+  'one-way-replica': () => ({ title: tr(text, 'modeMirrorTitle'), detail: tr(text, 'modeMirrorDetail') }),
 }
 export const oneWay = (mode: string) => mode.startsWith('one-way')
 export const homeOf = (d: Device) =>
@@ -53,8 +67,8 @@ export const hostFor = (devices: Device[], id: string) => devices.find((d) => d.
 export function pairLabel(d: Device, endpoint: Location, other: Location, slot: '左' | '右') {
   if (endpoint.deviceId === other.deviceId) {
     if (d.os === 'windows' && localPath(endpoint.path) !== localPath(other.path))
-      return '本机 ' + localPath(endpoint.path)
-    return d.name + ' · ' + slot + '侧'
+      return tr(text, 'thisPc') + localPath(endpoint.path)
+    return d.name + tr(text, slot === '左' ? 'leftSide' : 'rightSide')
   }
   return d.os === 'windows' ? 'Windows' : d.name
 }
@@ -96,13 +110,12 @@ export function visibleDevices(saved: Device[], tasks: SessionView[]) {
   })
 }
 
-export function hostLabel(d: Device) {
-  return d.method === 'local'
-    ? '本机'
+export const hostLabel = (d: Device) =>
+  d.method === 'local'
+    ? tr(text, 'viaLocal')
     : d.method === 'docker'
       ? d.alias
       : d.user + '@' + d.host + (d.port !== 22 ? ':' + d.port : '')
-}
 export function command(d: Device) {
   if (d.method === 'docker') return 'docker exec -it ' + d.alias + ' sh'
   return 'ssh ' + (d.alias || (d.port === 22 ? '' : '-p ' + d.port + ' ') + d.user + '@' + d.host)

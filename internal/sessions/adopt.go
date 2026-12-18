@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/mutagen"
 	"fmt"
 	"strings"
@@ -38,25 +39,34 @@ func Resolve(e mutagen.Endpoint, cfg config.Config) (config.Device, bool) {
 	return config.Device{}, false
 }
 
+// AdoptBlockReason 说明不能接管的原因，说明文字是中文；可以接管时返回空字符串。
 func AdoptBlockReason(s mutagen.Session, cfg config.Config) string {
+	return AdoptBlockReasonIn(s, cfg, i18n.Zh)
+}
+
+// AdoptBlockReasonIn 和 AdoptBlockReason 相同，说明文字用指定的语言。
+func AdoptBlockReasonIn(s mutagen.Session, cfg config.Config, lang i18n.Lang) string {
 	if s.Name == "" {
-		return "这个会话没有名称，bothside 无法按原样重建它。"
+		return lang.T("这个会话没有名称，bothside 无法按原样重建它。", "bothside can’t recreate an unnamed session.")
 	}
 	if len(s.UnsupportedSettings) > 0 {
-		return "这个会话用了 bothside 无法原样还原的设置：" + strings.Join(s.UnsupportedSettings, "、") + "。接管后这些设置会丢失。"
+		return lang.F("这个会话用了 bothside 无法原样还原的设置：%s。接管后这些设置会丢失。",
+			"bothside can’t take over this session without losing these settings: %s.",
+			lang.Join(s.UnsupportedSettings))
 	}
 	if _, ok := cfg.FindShare(s.Name); ok && !s.Managed() {
-		return "已有同名的任务配置，请先处理该配置。"
+		return lang.T("已有同名的任务配置，请先处理该配置。", "A task with this name already exists. Check the existing task first.")
 	}
 	for _, ep := range []mutagen.Endpoint{s.Alpha, s.Beta} {
 		if _, ok := Resolve(ep, cfg); !ok {
 			if ep.Host == "" {
-				return "端点不完整，无法识别 Windows 本机或远程连接。"
+				return lang.T("端点不完整，无法识别 Windows 本机或远程连接。", "The session is missing the details needed to identify this PC or a saved connection.")
 			}
 			if cfg.Mac.SSHAlias == "" && len(cfg.Devices) == 0 {
-				return "请先在「管理连接」中添加该设备，也可使用双机新手向导。"
+				return lang.T("请先在「管理连接」中添加该设备，也可使用双机新手向导。", "Add this device in “Manage connections” or run the Windows and Mac setup wizard.")
 			}
-			return fmt.Sprintf("会话地址 %s 和已保存的连接不一致，请先添加匹配的连接。", remoteAddress(ep))
+			return lang.F("会话地址 %s 和已保存的连接不一致，请先添加匹配的连接。",
+				"No saved connection matches %s. Add a matching connection first.", remoteAddress(ep))
 		}
 	}
 	return ""

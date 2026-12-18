@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"bothside/internal/elevated"
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/system"
 )
@@ -213,6 +214,30 @@ func TestGlobalEvents(t *testing.T) {
 	for range lines {
 	}
 	<-done
+}
+
+func TestHubReplaysCurrentLanguage(t *testing.T) {
+	h := newHub()
+	h.publishFunc("wizard", func(lang i18n.Lang) any { return lang.T("检测中", "Checking") })
+	en := h.subscribe(i18n.En)
+	if got := string(h.take(en)["wizard"]); got != `"Checking"` {
+		t.Fatalf("initial English step = %s", got)
+	}
+	h.publish("ops", "old")
+	h.unsubscribe(en)
+	zh := h.subscribe(i18n.Zh)
+	defer h.unsubscribe(zh)
+	h.publishFunc("wizard", func(lang i18n.Lang) any { return lang.T("已完成", "Done") })
+	h.publish("ops", "current")
+	if got := string(h.take(zh)["wizard"]); got != `"已完成"` {
+		t.Fatalf("live Chinese step = %s", got)
+	}
+	en = h.subscribe(i18n.En)
+	defer h.unsubscribe(en)
+	got := h.take(en)
+	if string(got["wizard"]) != `"Done"` || string(got["ops"]) != `"current"` {
+		t.Fatalf("stale replay after switching language: %s, %s", got["wizard"], got["ops"])
+	}
 }
 
 func TestHubKeepsOnlyReplayableEvents(t *testing.T) {

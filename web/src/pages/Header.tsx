@@ -1,4 +1,4 @@
-import { History, Sun, Moon, Settings } from 'lucide-react'
+import { History, Sun, Moon, Settings, Languages } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import {
   animateSingleValue,
@@ -11,13 +11,43 @@ import {
 import { useData, useUI, type Theme } from '../panel'
 import type { ReactNode } from 'react'
 import { batches } from '../transfers'
+import { define, setLocale, useLocale, useT } from '../i18n'
 
 // 双圆轻回弹，末帧准确落在目标位置。
 function wordmarkSpring(t: number) {
   return t >= 1 ? 1 : 1 - Math.exp(-7.4 * t) * (Math.cos(8.55 * t) + (7.4 / 8.55) * Math.sin(8.55 * t))
 }
 
+const text = define({
+  home: ['bothside 首页', 'bothside home'],
+  toLight: ['切换浅色', 'Switch to light mode'],
+  toDark: ['切换深色', 'Switch to dark mode'],
+  activity: ['活动', 'Activity'],
+  activityRunning: ['活动，{n} 个任务进行中', 'Activity, {n} task in progress | Activity, {n} tasks in progress'],
+  running: ['{n} 个任务进行中', '{n} task in progress | {n} tasks in progress'],
+  settings: ['设置', 'Settings'],
+})
+
+// 语言切换：用目标语言标注切换按钮，让看不懂当前界面的用户也能找到入口。
+export function LocaleButton() {
+  const next = useLocale() === 'en' ? 'zh' : 'en'
+  const label = next === 'en' ? 'Switch to English' : '切换到中文'
+  return (
+    <button
+      type="button"
+      className="icon-btn locale-button"
+      lang={next === 'en' ? 'en' : 'zh-CN'}
+      onClick={() => setLocale(next)}
+      aria-label={label}
+      title={label}
+    >
+      <Languages size={19} />
+    </button>
+  )
+}
+
 export function Wordmark({ go }: { go?: () => void }) {
+  const t = useT()
   const reduce = useReducedMotion()
   const halfGap = useMotionValue(7)
   const opacity = useMotionValue(1)
@@ -51,14 +81,14 @@ export function Wordmark({ go }: { go?: () => void }) {
       onPointerEnter={() => spread(true)}
       onPointerLeave={() => spread(false)}
       type="button"
-      aria-label="bothside 首页"
+      aria-label={t(text, 'home')}
     >
       <svg width="40" height="26" viewBox="0 0 40 26" aria-hidden="true">
         <motion.circle cx={left} cy="13" r="12" fill="currentColor" />
         <motion.circle cx={right} cy="13" r="12" fill="var(--accent)" opacity=".94" />
         <motion.path d={overlap} fill="var(--paper)" opacity={opacity} />
       </svg>
-      bothside
+      <span>bothside</span>
     </button>
   )
 }
@@ -82,13 +112,14 @@ export function useThemeTransition() {
 }
 export function ThemeButton() {
   const { dark } = useUI()
+  const t = useT()
   const change = useThemeTransition()
   return (
     <button
       className="icon-btn theme-button"
       onClick={(e) => change(dark ? 'light' : 'dark', e.currentTarget)}
-      aria-label={dark ? '切换浅色' : '切换深色'}
-      title={dark ? '切换浅色' : '切换深色'}
+      aria-label={t(text, dark ? 'toLight' : 'toDark')}
+      title={t(text, dark ? 'toLight' : 'toDark')}
     >
       <AnimatePresence initial={false} mode="popLayout">
         <motion.span
@@ -126,6 +157,7 @@ export function Header({
   const { ops, shares } = useData()
   const count = ops.filter((o) => o.status === 'running').length + shares.reduce((n, v) => n + batches(v).length, 0)
   const { openActivity } = useUI()
+  const t = useT()
   return (
     <>
       <header className="bar">
@@ -137,17 +169,17 @@ export function Header({
               type="button"
               className="history"
               onClick={() => openActivity()}
-              aria-label={count ? '活动 ' + count + ' 个任务进行中' : '活动'}
+              aria-label={count ? t(text, 'activityRunning', { n: count }) : t(text, 'activity')}
             >
               <History size={18} />
-              <span>活动</span>
+              <span>{t(text, 'activity')}</span>
               {count > 0 && (
                 <motion.b
                   className="job-count"
                   key={count}
                   initial={{ opacity: 0, scale: 0.65 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  title={count + ' 个任务进行中'}
+                  title={t(text, 'running', { n: count })}
                 >
                   {count}
                 </motion.b>
@@ -155,7 +187,14 @@ export function Header({
             </button>
             <span className="separator" />
             <ThemeButton />
-            <button type="button" className="icon-btn options" onClick={onSettings} aria-label="设置" title="设置">
+            <LocaleButton />
+            <button
+              type="button"
+              className="icon-btn options"
+              onClick={onSettings}
+              aria-label={t(text, 'settings')}
+              title={t(text, 'settings')}
+            >
               <Settings size={19} />
             </button>
           </div>

@@ -22,11 +22,15 @@ import { PasswordForm } from './PasswordForm'
 import { useThemeTransition } from './Header'
 import { Emblem, categories, type Category } from './Marks'
 import { glide, spring } from './art'
+import { tr, useT } from '../i18n'
+import { common } from '../i18n/common'
+import { settings } from '../i18n/settings'
 
+// 主题选项的文字按当前语言取。
 const themes = [
-  { key: 'system', text: '跟随系统' },
-  { key: 'light', text: '浅色' },
-  { key: 'dark', text: '深色' },
+  { key: 'system', text: () => tr(settings, 'themeSystem') },
+  { key: 'light', text: () => tr(settings, 'themeLight') },
+  { key: 'dark', text: () => tr(settings, 'themeDark') },
 ] as const
 const shells = [
   { key: 'cmd', text: 'CMD' },
@@ -79,6 +83,7 @@ function SmallWindow({ mode }: { mode: 'dark' | 'light' }) {
 }
 
 function Appearance() {
+  const t = useT()
   const { theme } = useUI()
   const switchTheme = useThemeTransition()
   const refs = useRef<(HTMLButtonElement | null)[]>([])
@@ -101,7 +106,7 @@ function Appearance() {
     }
   }
   return (
-    <div className="palette-options" role="radiogroup" aria-label="外观">
+    <div className="palette-options" role="radiogroup" aria-label={t(settings, 'appearance')}>
       {themes.map((option, index) => {
         const selected = option.key === theme
         return (
@@ -140,7 +145,7 @@ function Appearance() {
                   )}
                 </AnimatePresence>
               </span>
-              {option.text}
+              {option.text()}
             </span>
           </button>
         )
@@ -199,7 +204,8 @@ function Fold({ icon: Icon, title, summary, open, toggle, children }: FoldProps)
   )
 }
 
-function Files({ settings }: { settings: Preferences }) {
+function Files({ settings: prefs }: { settings: Preferences }) {
+  const t = useT()
   const { session } = useData()
   const { notify } = useUI()
   const open = async () => {
@@ -212,9 +218,9 @@ function Files({ settings }: { settings: Preferences }) {
   return (
     <dl className="pref-paths">
       {[
-        { label: '配置文件', path: settings.configFile },
-        { label: '日志目录', path: settings.logDir },
-        ...(settings.exePath ? [{ label: '程序位置', path: settings.exePath }] : []),
+        { label: t(settings, 'configFile'), path: prefs.configFile },
+        { label: t(settings, 'logDir'), path: prefs.logDir },
+        ...(prefs.exePath ? [{ label: t(settings, 'exePath'), path: prefs.exePath }] : []),
       ].map(({ label, path }, i) => (
         <div key={label}>
           <dt>{label}</dt>
@@ -227,9 +233,9 @@ function Files({ settings }: { settings: Preferences }) {
                 </Fragment>
               ))}
             </code>
-            <Copy value={path} label={'复制' + label + '路径'} />
+            <Copy value={path} label={t(settings, 'copyPath', { label })} />
             {i === 1 && !session.remote && (
-              <IconButton icon={FolderOpen} label="打开日志目录" onClick={open} size={16} />
+              <IconButton icon={FolderOpen} label={t(settings, 'openLogDir')} onClick={open} size={16} />
             )}
           </dd>
         </div>
@@ -239,6 +245,7 @@ function Files({ settings }: { settings: Preferences }) {
 }
 
 function Advanced({ s }: { s: Preferences }) {
+  const t = useT()
   const { session, ops } = useData()
   const { run, confirm, notify } = useUI()
   const [port, setPort] = useState(String(s.port))
@@ -252,7 +259,7 @@ function Advanced({ s }: { s: Preferences }) {
       await api.setPort(Number(port))
       await settingsData.reload()
       setPort(String(Number(port)))
-      notify('端口已保存，重启后生效')
+      notify(t(settings, 'portSaved'))
     } catch (e) {
       notify(errorText(e), true)
     } finally {
@@ -263,17 +270,14 @@ function Advanced({ s }: { s: Preferences }) {
     if (next === s.defaultShell) return
     if (
       !(await confirm({
-        title: '切换默认命令行？',
-        body:
-          'Mac 下次登录 Windows 时将使用 ' +
-          (next === 'cmd' ? 'CMD' : 'PowerShell') +
-          '。此操作需要 Windows 管理员权限。',
-        action: '切换',
+        title: t(settings, 'switchShellTitle'),
+        body: t(settings, 'switchShellBody', { shell: next === 'cmd' ? 'CMD' : 'PowerShell' }),
+        action: t(settings, 'switchShell'),
       }))
     )
       return
     try {
-      await run(() => api.setDefaultShell(next), { kind: 'settings', title: '切换默认命令行' })
+      await run(() => api.setDefaultShell(next), { kind: 'settings', title: t(settings, 'switchShellOp') })
     } catch (e) {
       notify(errorText(e), true)
     }
@@ -282,9 +286,9 @@ function Advanced({ s }: { s: Preferences }) {
     <div className="remote-extra">
       {s.devices.some((d) => d.reverse) && (
         <div className="pref-control">
-          <span>登录 Windows 后使用</span>
+          <span>{t(settings, 'shellAfterLogin')}</span>
           <Segments<Shell>
-            label="命令行"
+            label={t(settings, 'shell')}
             disabled={session.remote || ops.some((o) => o.kind === 'settings' && o.status === 'running')}
             options={shells}
             value={s.defaultShell === 'powershell' ? 'powershell' : 'cmd'}
@@ -292,9 +296,9 @@ function Advanced({ s }: { s: Preferences }) {
           />
         </div>
       )}
-      {session.remote && <small className="muted">请在 Windows 本机修改</small>}
+      {session.remote && <small className="muted">{t(settings, 'changeOnWindows')}</small>}
       <div className="pref-control">
-        <label htmlFor="prefs-port">控制面板端口</label>
+        <label htmlFor="prefs-port">{t(settings, 'panelPort')}</label>
         <div className="port-editor">
           <input
             id="prefs-port"
@@ -316,23 +320,26 @@ function Advanced({ s }: { s: Preferences }) {
           />
           {changed && (
             <Button small onClick={save} disabled={!valid} busy={busy} kind="primary">
-              保存
+              {t(common, 'save')}
             </Button>
           )}
         </div>
       </div>
       {!valid ? (
         <small role="alert" className="danger-text">
-          请输入 1 至 65535 之间的端口号
+          {t(settings, 'portInvalid')}
         </small>
       ) : (
-        (changed || s.port !== s.runningPort) && <small className="muted">重启后生效，当前端口为 {s.runningPort}</small>
+        (changed || s.port !== s.runningPort) && (
+          <small className="muted">{t(settings, 'portRestart', { port: s.runningPort })}</small>
+        )
       )}
     </div>
   )
 }
 
 function Background({ s }: { s: Preferences }) {
+  const t = useT()
   const { overview, session, ops } = useData()
   const { confirm, notify, run } = useUI()
   const stopped = overview?.syncService.state !== 'ok'
@@ -342,10 +349,10 @@ function Background({ s }: { s: Preferences }) {
     if (
       data.keepRunning === false &&
       !(await confirm({
-        title: '退出面板时停止全部同步？',
-        body: '退出 Bothside 将停止 Mutagen，包括命令行创建的会话。',
+        title: t(settings, 'stopAllTitle'),
+        body: t(settings, 'stopAllBody'),
         danger: true,
-        action: '确认更改',
+        action: t(settings, 'confirmChange'),
       }))
     )
       return
@@ -363,10 +370,10 @@ function Background({ s }: { s: Preferences }) {
     if (
       !stopped &&
       !(await confirm({
-        title: '停止同步服务？',
-        body: '包括命令行会话在内的所有同步任务都会停止，文件和配置都会保留。',
+        title: t(settings, 'stopServiceTitle'),
+        body: t(settings, 'stopServiceBody'),
         danger: true,
-        action: '停止服务',
+        action: t(settings, 'stopService'),
       }))
     )
       return
@@ -374,7 +381,7 @@ function Background({ s }: { s: Preferences }) {
       set(true)
       await run(stopped ? api.startDaemon : api.stopDaemon, {
         kind: 'daemon',
-        title: stopped ? '启动同步服务' : '停止同步服务',
+        title: t(settings, stopped ? 'startServiceOp' : 'stopServiceOp'),
       })
     } catch (e) {
       notify(errorText(e), true)
@@ -385,28 +392,28 @@ function Background({ s }: { s: Preferences }) {
   return (
     <div className="remote-extra">
       <div className="pref-control">
-        <span>退出面板后继续同步</span>
+        <span>{t(settings, 'keepSyncing')}</span>
         <Switch
-          label="退出面板后继续同步"
+          label={t(settings, 'keepSyncing')}
           value={s.keepRunning}
           disabled={disabled || session.remote}
           onChange={(v) => prefs({ keepRunning: v })}
         />
       </div>
       <div className="pref-control">
-        <span>等待本轮同步完成</span>
+        <span>{t(settings, 'waitForSync')}</span>
         <Switch
-          label="等待本轮同步完成"
+          label={t(settings, 'waitForSync')}
           value={s.waitForSync}
           disabled={disabled}
           onChange={(v) => prefs({ waitForSync: v })}
         />
       </div>
-      {s.waitForSync && <small className="muted">「立即同步」改为「同步并等待」，完成后显示本轮检查结果。</small>}
+      {s.waitForSync && <small className="muted">{t(settings, 'waitForSyncHint')}</small>}
       <div className="pref-control">
         <span>Mutagen 0.18.1</span>
         <Button small disabled={disabled} onClick={toggle}>
-          {stopped ? '启动服务' : '停止服务'}
+          {t(settings, stopped ? 'startService' : 'stopService')}
         </Button>
       </div>
       {!session.remote && (
@@ -419,11 +426,9 @@ function Background({ s }: { s: Preferences }) {
             try {
               if (
                 !(await confirm({
-                  title: '退出 bothside？',
-                  body: s.keepRunning
-                    ? '控制面板将关闭，已运行的 Mutagen 服务会继续同步。'
-                    : '控制面板和 Mutagen 将一起停止，包括所有命令行同步会话。',
-                  action: '退出',
+                  title: t(settings, 'quitTitle'),
+                  body: t(settings, s.keepRunning ? 'quitBodyKeep' : 'quitBodyStop'),
+                  action: t(settings, 'quit'),
                   danger: !s.keepRunning,
                 }))
               )
@@ -435,13 +440,14 @@ function Background({ s }: { s: Preferences }) {
             }
           }}
         >
-          退出面板
+          {t(settings, 'quitPanel')}
         </Button>
       )}
     </div>
   )
 }
 export function Settings() {
+  const t = useT()
   const { notify } = useUI()
   const { session, settings: s, settingsError, refresh, overview } = useData()
   const [expanded, show] = useState<Area | null>(null)
@@ -468,7 +474,7 @@ export function Settings() {
       await api.panelAccess(enabled)
       await Promise.all([refresh(), settingsData.reload()])
       show(null)
-      notify(enabled ? '已启用远程访问设置' : '已关闭远程访问')
+      notify(t(settings, enabled ? 'remoteSettingsOn' : 'remoteAccessOff'))
     } catch (e) {
       notify(errorText(e), true)
     }
@@ -484,68 +490,68 @@ export function Settings() {
   return (
     <div className="dialog-body prefs-body">
       <section className="prefs-section appearance">
-        <h3>外观</h3>
+        <h3>{t(settings, 'appearance')}</h3>
         <Appearance />
       </section>
       {settingsError && (
         <p role="alert" className="error-line">
           {settingsError}
           <Button small onClick={() => settingsData.reload()}>
-            重试
+            {t(common, 'retry')}
           </Button>
         </p>
       )}
       {s ? (
         <section className="prefs-section">
-          <h3>本机</h3>
+          <h3>{t(settings, 'thisPc')}</h3>
           <div className="prefs-block">
             <div className="pref-row">
               <Power size={18} className="pref-icon" />
-              <span className="pref-text">Windows 开机自启</span>
-              <Switch label="开机自启" value={s.autostart} onChange={start} disabled={starting || session.remote} />
+              <span className="pref-text">{t(settings, 'autostartWindows')}</span>
+              <Switch label={t(settings, 'autostart')} value={s.autostart} onChange={start} disabled={starting || session.remote} />
             </div>
             <Fold
-              title="同步服务"
+              title={t(settings, 'syncService')}
               icon={Server}
-              summary={overview?.syncService.state === 'ok' ? '运行中' : '已停止'}
+              summary={overview?.syncService.state === 'ok' ? t(settings, 'running') : t(settings, 'stopped')}
               {...fold('service')}
             >
               <Background s={s} />
             </Fold>
-            <Fold title="文件与日志" icon={FolderClosed} {...fold('files')}>
+            <Fold title={t(settings, 'filesAndLogs')} icon={FolderClosed} {...fold('files')}>
               <Files settings={s} />
             </Fold>
           </div>
         </section>
       ) : (
-        !settingsError && <p className="muted">正在读取设置</p>
+        !settingsError && <p className="muted">{t(settings, 'loading')}</p>
       )}
       <section className="prefs-section">
         <h3>
-          远程访问
+          {t(settings, 'remoteAccess')}
           <span className="pref-online" data-ok={connected}>
             <i />
             {connected
-              ? '已开启'
+              ? t(settings, 'accessOn')
               : access?.state === 'waiting'
-                ? '等待连接'
+                ? t(settings, 'accessWaiting')
                 : access?.state === 'error'
-                  ? '开启失败'
-                  : '未开启'}
+                  ? t(settings, 'accessFailed')
+                  : t(settings, 'accessOff')}
           </span>
         </h3>
         <div className="prefs-block">
           {connected || access?.state === 'waiting' || access?.state === 'error' ? (
             <div className="pref-row pref-url">
               <Link2 size={18} className="pref-icon" />
-              <span className="pref-text">访问地址</span>
+              <span className="pref-text">{t(settings, 'accessUrl')}</span>
               {connected && access.url ? (
-                <Copy label="复制访问地址" value={access.url}>
+                <Copy label={t(settings, 'copyAccessUrl')} value={access.url}>
                   <code>{access.url}</code>
                 </Copy>
               ) : (
                 <span className="pref-summary">
-                  {access?.error || (access?.state === 'waiting' ? '等待 Tailscale 连接' : '设置密码后开启')}
+                  {access?.error || (access?.state === 'waiting' ? t(settings, 'waitingTailscale') : t(settings, 'setPasswordToEnable'))}
                 </span>
               )}
             </div>
@@ -553,16 +559,16 @@ export function Settings() {
           {session.remote || connected || (session.passwordSet && (s?.tailscale || s?.remoteEnabled)) ? (
             <div className="pref-row">
               <Power size={18} className="pref-icon" />
-              <span className="pref-text">通过 Tailscale 访问面板</span>
+              <span className="pref-text">{t(settings, 'viaTailscale')}</span>
               <Switch
-                label="通过 Tailscale 访问面板"
+                label={t(settings, 'viaTailscale')}
                 value={s?.remoteEnabled ?? connected}
                 onChange={panel}
                 disabled={session.remote}
               />
             </div>
           ) : (
-            <Fold title="通过 Tailscale 访问面板" icon={Link2} summary="开启" {...fold('access')}>
+            <Fold title={t(settings, 'viaTailscale')} icon={Link2} summary={t(settings, 'turnOn')} {...fold('access')}>
               {!s?.tailscale ? (
                 <ConnectTailscale
                   changed={() => {
@@ -572,24 +578,24 @@ export function Settings() {
                 />
               ) : (
                 <>
-                  <p className="muted small">设置访问密码后，可从同一 Tailscale 网络的设备登录。</p>
-                  <PasswordForm passwordSet={false} action="设置密码并开启" done={() => panel(true)} />
+                  <p className="muted small">{t(settings, 'passwordHint')}</p>
+                  <PasswordForm passwordSet={false} action={t(settings, 'setPasswordAndEnable')} done={() => panel(true)} />
                 </>
               )}
             </Fold>
           )}
           {session.passwordSet && !session.remote && (
             <Fold
-              title="访问密码"
+              title={t(settings, 'accessPassword')}
               icon={KeyRound}
-              summary={session.passwordSet ? '修改' : '设置'}
+              summary={t(settings, session.passwordSet ? 'change' : 'set')}
               {...fold('password')}
             >
               <PasswordForm
                 passwordSet={session.passwordSet}
                 done={async () => {
                   show(null)
-                  notify('访问密码已更新')
+                  notify(t(settings, 'accessPasswordUpdated'))
                   await refresh()
                 }}
               />
@@ -597,7 +603,7 @@ export function Settings() {
           )}
           {s && (
             <Fold
-              title={s.devices.some((d) => d.reverse) ? '命令行与端口' : '面板端口'}
+              title={t(settings, s.devices.some((d) => d.reverse) ? 'shellAndPort' : 'panelPortOnly')}
               icon={SlidersHorizontal}
               summary={
                 s.devices.some((d) => d.reverse)
@@ -613,7 +619,7 @@ export function Settings() {
       </section>
       {session.remote && (
         <Button kind="ghost" icon={LogOut} onClick={logout}>
-          退出登录
+          {t(settings, 'signOut')}
         </Button>
       )}
       <footer className="pref-version">

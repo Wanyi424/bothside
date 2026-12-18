@@ -30,6 +30,9 @@ import { goTo } from '../route'
 import { hostFor, displayPath } from '../endpoints'
 import { fullPath, progress, transferKey } from '../transfers'
 import { FileMark, Recent } from './FileFeed'
+import { useT } from '../i18n'
+import { common } from '../i18n/common'
+import { syncs } from '../i18n/syncs'
 
 function Volume({
   right = false,
@@ -42,9 +45,13 @@ function Volume({
   side: SessionSide
   show?: () => void
 }) {
+  const t = useT()
   const { settings } = useData()
   const host = hostFor(settings?.devices ?? [], side.deviceId)
-  const name = side.label.startsWith('本机') || side.label.includes(' · ') ? side.label : host?.name || side.label
+  const name =
+    side.label.startsWith('本机') || side.label.startsWith('This PC') || side.label.includes(' · ')
+      ? side.label
+      : host?.name || side.label
   const { notify } = useUI()
   const [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -67,15 +74,20 @@ function Volume({
         <button
           className="volume-host"
           type="button"
-          aria-label={'查看连接 ' + name}
-          title={'查看 ' + name + ' 的连接详情'}
+          aria-label={t(syncs, 'viewConnection', { name })}
+          title={t(syncs, 'connectionDetails', { name })}
           onClick={() => goTo({ page: 'connection', id: side.deviceId })}
         >
           <span className="ellipsis">{name}</span>
           <ChevronRight size={13} />
         </button>
         {show && (
-          <button onClick={show} type="button" title="在资源管理器中打开" aria-label="在资源管理器中打开 Windows 目录">
+          <button
+            onClick={show}
+            type="button"
+            title={t(syncs, 'openInExplorer')}
+            aria-label={t(syncs, 'openWindowsFolder')}
+          >
             <FolderOpen size={15} />
           </button>
         )}
@@ -84,7 +96,7 @@ function Volume({
         <button
           type="button"
           className="path-button"
-          aria-label={side.path + '，复制路径'}
+          aria-label={t(syncs, 'copyPath', { path: side.path })}
           onClick={copy}
           title={side.path}
         >
@@ -147,6 +159,7 @@ function PairPaths({ v, actions }: { v: SessionView; actions: Actions }) {
 }
 
 function Conflicts({ v }: { v: SessionView }) {
+  const t = useT()
   const { notify, run } = useUI()
   const { session } = useData()
   const [checking, setChecking] = useState(false)
@@ -155,7 +168,7 @@ function Conflicts({ v }: { v: SessionView }) {
     try {
       await run(() => api.waitForSync(v.id), {
         kind: 'share',
-        title: '重新检查「' + displayName(v) + '」',
+        title: t(syncs, 'checkAgainNamed', { name: displayName(v) }),
         shareName: v.name,
         onFinish: () => setChecking(false),
       })
@@ -192,7 +205,8 @@ function Conflicts({ v }: { v: SessionView }) {
               <div className="conflict-versions">
                 {c.changes.map((ch, j) => {
                   const side = ch.side === v.alpha.label ? v.alpha : v.beta
-                  const root = ch.path === '（整个共享目录）'
+                  // 根目录冲突的路径由后台给出，中英文各有一种写法。
+                  const root = ch.path === '（整个共享目录）' || ch.path === '(entire folder)'
                   const path = root ? side.path : fullPath(side.path, ch.path)
                   return (
                     <div key={j}>
@@ -201,12 +215,15 @@ function Conflicts({ v }: { v: SessionView }) {
                         {ch.side} · {ch.text}
                         {ch.path !== c.path && <code>{ch.path}</code>}
                       </span>
-                      {!ch.text.startsWith('删除') && <Copy label={'复制 ' + ch.side + ' 文件路径'} value={path} />}
+                      {!ch.text.startsWith('删除') &&
+                        !ch.text.startsWith('Deleted the') && (
+                          <Copy label={t(syncs, 'copySidePath', { side: ch.side })} value={path} />
+                        )}
                     </div>
                   )
                 })}
               </div>
-              <p>请先备份，再把合并后的文件放到两端的相同路径。</p>
+              <p>{t(syncs, 'conflictHint')}</p>
               <div className="conflict-actions">
                 {!session.remote &&
                   [v.alpha, v.beta].map(
@@ -219,7 +236,9 @@ function Conflicts({ v }: { v: SessionView }) {
                           onClick={() => open(endpoint.path)}
                         >
                           <FolderOpen size={15} />
-                          打开{v.alpha.deviceId === v.beta.deviceId ? (slot === 0 ? '左侧' : '右侧') : '本机'}目录
+                          {v.alpha.deviceId === v.beta.deviceId
+                            ? t(syncs, 'openSideFolder', { side: t(syncs, slot === 0 ? 'left' : 'right') })
+                            : t(syncs, 'openLocalFolder')}
                         </button>
                       ),
                   )}
@@ -236,7 +255,7 @@ function Conflicts({ v }: { v: SessionView }) {
                   onClick={check}
                 >
                   <RefreshCw size={14} className={checking ? 'spin' : ''} />
-                  {checking ? '检查中…' : '重新检查'}
+                  {checking ? t(syncs, 'checkingEllipsis') : t(syncs, 'checkAgain')}
                 </button>
               </div>
             </div>
@@ -255,13 +274,16 @@ function Conflicts({ v }: { v: SessionView }) {
           </div>
         </div>
       ))}
-      {!!v.excludedConflicts && <p className="muted">另有 {v.excludedConflicts} 个冲突未列出</p>}
-      {!!v.excludedProblems && <p className="muted">另有 {v.excludedProblems} 项异常未列出</p>}
+      {!!v.excludedConflicts && (
+        <p className="muted">{t(syncs, 'moreConflicts', { n: v.excludedConflicts })}</p>
+      )}
+      {!!v.excludedProblems && <p className="muted">{t(syncs, 'moreProblems', { n: v.excludedProblems })}</p>}
     </div>
   )
 }
 
 function RulesTab({ v, rules, edit }: { v: SessionView; rules: Rules; edit: (r: Rules) => void }) {
+  const t = useT()
   const { run, notify } = useUI()
   const changed = rules.ignoreVcs !== v.ignoreVcs || rules.ignores.join('\n') !== v.ignores.join('\n')
   const [busy, setBusy] = useState(false)
@@ -271,7 +293,7 @@ function RulesTab({ v, rules, edit }: { v: SessionView; rules: Rules; edit: (r: 
       await run(() => api.updateIgnores(v.id, rules.ignoreVcs, rules.ignores), {
         kind: 'share',
         shareName: v.name,
-        title: '修改「' + displayName(v) + '」的忽略规则',
+        title: t(syncs, 'editIgnoreRules', { name: displayName(v) }),
         onFinish: () => setBusy(false),
       })
     } catch (e) {
@@ -282,7 +304,7 @@ function RulesTab({ v, rules, edit }: { v: SessionView; rules: Rules; edit: (r: 
   if (!v.managed || v.missing)
     return (
       <div className="exclusions readonly-rules">
-        <p>版本控制目录（.git 等） · {v.ignoreVcsText}</p>
+        <p>{t(syncs, 'vcsFolders', { text: v.ignoreVcsText })}</p>
         {v.ignores.map((rule) => (
           <code className="rule-tag" key={rule}>
             {rule}
@@ -294,7 +316,7 @@ function RulesTab({ v, rules, edit }: { v: SessionView; rules: Rules; edit: (r: 
     <div className="exclusions">
       <RuleFields value={rules} onChange={edit} disabled={busy} />
       <div className="rule-bottom">
-        <small>{changed ? '保存时会短暂中断同步，重建会话。' : ''}</small>
+        <small>{changed ? t(syncs, 'saveInterrupts') : ''}</small>
         {changed && (
           <Button
             kind="ghost"
@@ -302,37 +324,38 @@ function RulesTab({ v, rules, edit }: { v: SessionView; rules: Rules; edit: (r: 
             small
             onClick={() => edit({ ignoreVcs: v.ignoreVcs, ignores: v.ignores })}
           >
-            撤销
+            {t(syncs, 'undo')}
           </Button>
         )}
         <Button kind="primary" small onClick={save} disabled={!changed} busy={busy}>
-          保存
+          {t(common, 'save')}
         </Button>
       </div>
     </div>
   )
 }
 function InfoTab({ v }: { v: SessionView }) {
+  const t = useT()
   return (
     <dl className="facts metadata">
       <div>
-        <dt>任务名称</dt>
+        <dt>{t(syncs, 'syncName')}</dt>
         <dd>{displayName(v)}</dd>
       </div>
       <div>
-        <dt>同步方式</dt>
+        <dt>{t(syncs, 'syncMethod')}</dt>
         <dd>{v.modeText}</dd>
       </div>
       <div>
-        <dt>来源</dt>
-        <dd>{v.managed ? 'Bothside' : 'Mutagen 命令行'}</dd>
+        <dt>{t(syncs, 'source')}</dt>
+        <dd>{v.managed ? 'Bothside' : t(syncs, 'mutagenCli')}</dd>
       </div>
       <div>
-        <dt>创建时间</dt>
+        <dt>{t(syncs, 'created')}</dt>
         <dd>{v.createdAt ? formatTime(v.createdAt) : '—'}</dd>
       </div>
       <div>
-        <dt>会话编号</dt>
+        <dt>{t(syncs, 'sessionId')}</dt>
         <dd>
           {v.id ? (
             <Copy value={v.id}>
@@ -353,8 +376,12 @@ function InfoTab({ v }: { v: SessionView }) {
         <div key={i}>
           <dt title={side.label}>{side.label}</dt>
           <dd>
-            {v.missing ? '未运行' : side.connected ? '已连接' : '未连接'}
-            {side.scanned && ' · ' + formatCount(side.directories) + ' 个文件夹 · ' + stats(side)}
+            {v.missing
+              ? t(syncs, 'notRunning')
+              : side.connected
+                ? t(syncs, 'connected')
+                : t(syncs, 'notConnected')}
+            {side.scanned && ' · ' + t(syncs, 'folders', { n: side.directories, count: formatCount(side.directories) }) + ' · ' + stats(side)}
           </dd>
         </div>
       ))}
@@ -363,6 +390,7 @@ function InfoTab({ v }: { v: SessionView }) {
 }
 
 function TransferButton({ actions }: { actions: Actions }) {
+  const t = useT()
   const action = actions.primary
   const [hover, setHover] = useState(false)
   const Icon = actions.busy
@@ -403,7 +431,7 @@ function TransferButton({ actions }: { actions: Actions }) {
             fill={action === 'pause' || action === 'resume' ? 'currentColor' : 'none'}
             className={actions.busy ? 'spin' : ''}
           />
-          {action === 'pause' ? '暂停' : actions.label}
+          {action === 'pause' ? t(syncs, 'pause') : actions.label}
         </motion.span>
       </AnimatePresence>
     </motion.button>
@@ -426,6 +454,7 @@ function Part({ children, order }: { children: ReactNode; order: number }) {
   )
 }
 export function Inspector({ v, draft, edit }: { v: SessionView; draft?: Rules; edit: (r: Rules) => void }) {
+  const t = useT()
   const isPresent = useIsPresent()
   const [more, setMore] = useState(false)
   const issues = conflictCount(v) + problemCount(v)
@@ -436,29 +465,29 @@ export function Inspector({ v, draft, edit }: { v: SessionView; draft?: Rules; e
   const problemNote =
     v.missing || v.state === 'halted' || v.state === 'disconnected' || v.state === 'connecting' || !!v.lastError
   const tabs = [
-    ...(issues ? [{ key: 'issues', title: '待处理', n: issues }] : []),
-    { key: 'events', title: '文件动态' },
-    { key: 'rules', title: '忽略规则', n: v.ignores.length + Number(v.ignoreVcs) },
-    { key: 'info', title: '会话信息' },
+    ...(issues ? [{ key: 'issues', title: t(syncs, 'issuesTab'), n: issues }] : []),
+    { key: 'events', title: t(syncs, 'fileActivity') },
+    { key: 'rules', title: t(syncs, 'ignoreRules'), n: v.ignores.length + Number(v.ignoreVcs) },
+    { key: 'info', title: t(syncs, 'sessionInfo') },
   ]
   const [tab, setTab] = useState(tabs[0].key)
   const [direction, setDirection] = useState(1)
-  const chosen = tabs.find((t) => t.key === tab) ?? tabs[0]
+  const chosen = tabs.find((item) => item.key === tab) ?? tabs[0]
   const choose = (key: string) => {
-    setDirection(tabs.findIndex((t) => t.key === key) > tabs.findIndex((t) => t.key === tab) ? 1 : -1)
+    setDirection(tabs.findIndex((x) => x.key === key) > tabs.findIndex((x) => x.key === tab) ? 1 : -1)
     setTab(key)
   }
   const topStatus = stage
-    ? '传输进度'
+    ? t(syncs, 'transferProgress')
     : issues
-      ? '需要处理'
+      ? t(syncs, 'needsAttention')
       : v.state === 'syncing'
-        ? v.stateHint || '正在检查'
+        ? v.stateHint || t(syncs, 'checkingState')
         : shortMode(v)
   const status = shareStatus(v)
   return (
     <motion.section
-      aria-label={displayName(v) + ' 详情'}
+      aria-label={t(syncs, 'details', { name: displayName(v) })}
       className="inspector"
       inert={!isPresent}
       initial="start"
@@ -488,11 +517,14 @@ export function Inspector({ v, draft, edit }: { v: SessionView; draft?: Rules; e
             {topStatus}
           </div>
           {stage && (
-            <div className="tally" aria-label={'已接收 ' + stage.received + ' 个文件，共 ' + stage.total + ' 个'}>
+            <div
+              className="tally"
+              aria-label={t(syncs, 'receivedOf', { received: stage.received, total: stage.total, n: stage.total })}
+            >
               <b>{formatCount(stage.received)}</b>
               <span>/</span>
               {formatCount(stage.total)}
-              <span className="count-unit">个文件</span>
+              <span className="count-unit">{t(syncs, 'filesUnit', { n: stage.total })}</span>
             </div>
           )}
           <div className="inspector-commands">
@@ -516,17 +548,17 @@ export function Inspector({ v, draft, edit }: { v: SessionView; draft?: Rules; e
           <div className="manual-note">
             <span>
               {v.adoptable
-                ? '手动创建的会话，接管后可以修改忽略规则。'
-                : '手动创建的会话 · ' + (v.adoptBlock || '仅可查看规则')}
+                ? t(syncs, 'manualSession')
+                : t(syncs, 'manualSessionWith', { reason: v.adoptBlock || t(syncs, 'rulesReadonly') })}
             </span>
             {v.adoptable && overview?.syncService.state === 'ok' && (
               <Button small onClick={actions.repair}>
-                接管
+                {t(syncs, 'takeOver')}
               </Button>
             )}
           </div>
         )}
-        <nav className="under-tabs" aria-label="目录信息">
+        <nav className="under-tabs" aria-label={t(syncs, 'folderInfo')}>
           {tabs.map((t) => (
             <button type="button" key={t.key} aria-pressed={t.key === chosen.key} onClick={() => choose(t.key)}>
               {t.title}
@@ -538,7 +570,7 @@ export function Inspector({ v, draft, edit }: { v: SessionView; draft?: Rules; e
           ))}
           {chosen.key === 'events' && rows.length > 4 && (
             <button className="more-changes" type="button" aria-expanded={more} onClick={() => setMore(!more)}>
-              {more ? '收起' : '更多记录'}
+              {more ? t(syncs, 'showLess') : t(syncs, 'showMore')}
               <ChevronRight size={14} />
             </button>
           )}

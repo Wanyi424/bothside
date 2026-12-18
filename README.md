@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>简体中文</strong> · <a href="README.en.md">English</a>
+</p>
+
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand-dark.png">
@@ -6,24 +10,43 @@
 </h1>
 
 <p align="center">
-  <strong>在 Windows 上管理 Mutagen 同步任务</strong>
+  <strong>Mutagen 的可视化同步管理工具。</strong>
+</p>
+
+<p align="center">
+  在本机、Mac、Linux 服务器和 Docker 容器之间同步文件。直观地管理同步任务、查看传输进度、排查文件冲突。<br>
+  支持已有 SSH 配置，也可以通过 Tailscale 连接远程设备。
 </p>
 
 <p align="center">
   <a href="https://github.com/Wanyi424/bothside/releases/download/v0.5.0/bothside-setup-0.5.0.exe"><strong>下载 v0.5.0（Windows x64）</strong></a> · <a href="https://github.com/Wanyi424/bothside/releases/tag/v0.5.0">版本说明</a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
 </p>
 
-**bothside 在 Windows 上运行，提供 Mutagen 的可视化控制面板。** 可以同步本机的两个目录，也可以连接 Mac、Linux 主机或 Docker 容器。面板直接显示同步任务、进度、冲突和操作日志。
+<picture>
+  <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/images/zh/mobile-dark.png">
+  <source media="(max-width: 540px)" srcset="docs/images/zh/mobile-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh/desktop-dark.png">
+  <img src="docs/images/zh/desktop-light.png" alt="同步面板中 Design-kit 正在传往 Mac，项目文档有两处冲突，Archive 已暂停。" width="100%">
+</picture>
+
+截图使用开发版和示例数据。开发版支持[简体中文和英文](#界面语言)，上方的 v0.5.0 安装包仅提供中文界面。
 
 ## 快速开始
 
-1. 运行 `bothside-setup-0.5.0.exe`。安装包内含 Mutagen，安装完成后会自动打开本机面板 `http://127.0.0.1:27820/`。首次使用可直接新建同步。
-2. 先建两个空目录，例如 `D:\Work\Ideas` 和 `E:\Mirror\Ideas`。点「新建同步」，两端都选择本机，分别选择目录或粘贴绝对路径。
+1. 运行 `bothside-setup-0.5.0.exe`。安装包内含 Mutagen，安装完成后会自动打开本机面板 `http://127.0.0.1:27820/`。本机目录之间同步无需 SSH 或 Tailscale。
+2. 先建两个空目录，例如 `D:\Work\Ideas` 和 `E:\Mirror\Ideas`。首次使用点「新建第一个同步任务」，已有任务时点「新建同步」。两端都选本机，分别选择目录或粘贴绝对路径。
 3. 核对任务名称、方向和忽略规则。代码项目可以忽略 `node_modules`、`dist` 等生成目录。点击「创建同步」。
-4. 在左侧目录新建 `hello.txt`，等右侧收到后修改一行。使用默认的安全双向模式时，改动会传回左侧。
+4. 在左侧目录新建 `hello.txt`，等文件出现在右侧目录后，打开右侧的文件并修改一行。使用默认的安全双向模式时，改动会传回左侧。
 
 > [!IMPORTANT]
 > 删除也会同步。首次连接已有文件的目录前，请在同步范围外备份。要保留文件并解除同步，请用任务菜单里的「移除同步」。
+
+<details>
+<summary>查看 Windows 与 Mac 之间的新建同步示例</summary>
+
+<img src="docs/images/zh/new-sync.png" alt="在新建同步窗口选择 Windows 和 Mac 上的 Ideas 文件夹，使用安全双向模式。" width="100%">
+
+</details>
 
 ### 添加设备
 
@@ -32,22 +55,29 @@
 | 连接方式 | 准备工作 |
 | --- | --- |
 | 已有 SSH | 在 Windows 的 `~/.ssh/config` 中选择具体的 Host 别名，确保该别名支持免密登录。 |
-| 手动填写 | 填主机、端口和登录用户。向设备管理员核对主机指纹。可沿用已有密钥，或明确开启自动配置，使用一次性登录密码安装公钥。 |
+| 手动填写 | 填主机、端口和登录用户。向设备管理员核对主机指纹。可沿用已有的 SSH 密钥。开启自动配置后，bothside 仅在安装公钥时使用远程账户的登录密码，不会保存密码。 |
 | Tailscale | 按需安装并连接 [Tailscale](https://tailscale.com/download)，选择同一网络中的 macOS 或 Linux 主机，再配置 SSH 登录。 |
 | Docker | 选择当前 Docker 上下文中运行的 Linux 容器。容器需要支持 `sh` 和基础文件命令，并允许当前用户读写目标目录。 |
 
 Mac 在「系统设置 → 通用 → 共享」中开启[远程登录](https://support.apple.com/zh-cn/guide/mac-help/mchlp1066/mac)。两端也可以都是远程目录。传输细节见 Mutagen 的 [SSH](https://mutagen.io/documentation/transports/ssh/) 和 [Docker](https://mutagen.io/documentation/transports/docker/) 文档。
 
+<details>
+<summary>查看多设备连接管理示例</summary>
+
+<img src="docs/images/zh/connections.png" alt="管理连接窗口列出 16 台远程设备，右侧显示 dev-server 的两个关联任务。" width="100%">
+
+</details>
+
 ### 选择同步模式
 
 | 模式 | 文件如何变化 |
 | --- | --- |
-| 安全双向（默认） | 双向同步。两端的改动冲突时保留两个版本，等待手动处理。 |
+| 安全双向（默认） | 双向同步。无法自动解决的冲突会保留两端版本，等待手动处理。 |
 | 双向 · 左侧优先 | 冲突时采用左侧的改动，包含删除。 |
-| 安全单向 | 从左向右同步，保留右侧的独立修改。 |
-| 单向镜像 | 右侧跟随左侧，右侧独有的文件会被删除。 |
+| 安全单向 | 从左向右同步，保留右侧新增或修改的文件。仅在右侧删除的文件会从左侧恢复。 |
+| 单向镜像 | 右侧与左侧保持一致。右侧的改动会被覆盖，右侧独有的文件会被删除。 |
 
-选择左侧优先或镜像时，先核对两端顺序，再确认创建。详情见 [Mutagen 同步模式](https://mutagen.io/documentation/synchronization/)。
+选择左侧优先或镜像时，先核对两端顺序，再确认创建。详情见 [Mutagen 同步模式](https://mutagen.io/documentation/synchronization/#modes)。
 
 ## 连接诊断
 
@@ -56,6 +86,13 @@ Mac 在「系统设置 → 通用 → 共享」中开启[远程登录](https://s
 - 只在 Windows 本机添加、编辑、移除连接和配置 SSH 授权。移除连接前，先处理仍引用它的任务。移除连接不会删除文件，也不会撤销既有密钥。
 - 需要远程查看时，在「设置 → 远程访问」设置密码并启用 Tailscale 面板。已登录的远程用户可查看、检测并操作保存连接上的同步任务。只向可信用户提供面板访问权限。
 - 从 Mac 回连 Windows 是独立选项。启用时可能需要 Windows 管理员确认。原双机向导保留在「管理连接」左下角的高级设置中。
+
+<details>
+<summary>查看「活动」中的连接检测记录</summary>
+
+<img src="docs/images/zh/activity.png" alt="活动抽屉展示 Tailscale 检查、双向 SSH 测试、各步骤耗时和终端输出。" width="100%">
+
+</details>
 
 按 <kbd>/</kbd> 搜索任务，按 <kbd>↑</kbd> 或 <kbd>↓</kbd> 切换任务，按 <kbd>N</kbd> 新建同步。
 
@@ -84,16 +121,22 @@ Mac 在「系统设置 → 通用 → 共享」中开启[远程登录](https://s
 
 在 bothside 的「设置 → 远程访问」里复制**访问地址**，用 Mac 浏览器打开并收藏。出门只带 Mac 时，让 Windows 保持开机、不要睡眠，确保 bothside 在运行，两台电脑都连着 Tailscale。
 
-![双机版同步面板](docs/images/sync-light.png)
+<img src="docs/images/sync-light.png" alt="v0.4.1 双机版同步面板" width="100%">
 
 </details>
+
+## 界面语言
+
+- **安装和卸载**默认跟随当前用户的 Windows 显示语言。
+- **系统托盘**默认跟随 Windows。右键点击 bothside 图标，在「语言」中选择「简体中文」或「English」。选择立即生效，重启后保留。选择「跟随 Windows」即可恢复默认。
+- **网页面板**首次打开时跟随浏览器语言。点击顶栏、登录页或设置向导中的语言按钮即可切换。每个浏览器单独记住选择，不影响托盘。
 
 ## 常见问题
 
 <details>
 <summary><strong>两台电脑改了同一个文件，哪一份会留下？</strong></summary>
 
-新建任务默认使用 Mutagen 的 [two-way-safe 模式](https://mutagen.io/documentation/synchronization/)。如果两边在同步前把同一个文件改成不同内容，两份都会保留。打开目录的「待处理」查看冲突，先把两个版本备份到共享目录之外，再将合并好的内容放到两端的同一路径。两边一致后可以点「重新检查」。
+新建任务默认使用 Mutagen 的 [two-way-safe 模式](https://mutagen.io/documentation/synchronization/)。如果两边在同步前把同一个文件改成不同内容，两份都会保留。打开该任务的「待处理」查看冲突，先把两个版本备份到共享目录之外，再将合并好的内容放到两端的同一路径。两边一致后可以点「重新检查」。
 
 </details>
 
@@ -107,7 +150,7 @@ Mac 在「系统设置 → 通用 → 共享」中开启[远程登录](https://s
 <details>
 <summary><strong>「文件动态」会保存所有传输历史吗？</strong></summary>
 
-面板为每个共享保留本页打开期间观察到的最近 100 条记录，刷新页面后清空。传输很快的小文件可能在两次状态更新之间完成。需要确认同步结果时，请查看目录状态和「待处理」。
+面板为每个同步任务保留本页打开期间观察到的最近 100 条记录，刷新页面后清空。传输很快的小文件可能在两次状态更新之间完成。需要确认同步结果时，请查看目录状态和「待处理」。
 
 </details>
 

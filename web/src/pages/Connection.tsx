@@ -32,6 +32,8 @@ import { Button, Copy, Dialog, Platform, IconButton, Menu } from '../ui/controls
 import { goTo } from '../route'
 import { formatTime } from '../format'
 import { displayName, shareStatus } from '../status'
+import { tr, useT, type Translate } from '../i18n'
+import { connections } from '../i18n/connections'
 import { spring, glide } from './art'
 
 const setup = () => goTo({ page: 'setup' })
@@ -40,22 +42,23 @@ export function ServiceButton({ item }: { item: HealthItem }) {
   const { run, notify, confirm } = useUI()
   const { ops, session } = useData()
   const [pending, setPending] = useState(false)
+  const t = useT()
   if (session.remote || !item.action) return null
   if (item.action === 'wizard')
     return (
       <Button small onClick={setup}>
-        设置向导
+        {t(connections, 'setupWizard')}
       </Button>
     )
   const restart = item.action === 'restart-daemon'
-  const title = restart ? '重启同步服务' : '启动同步服务'
+  const title = restart ? t(connections, 'restartService') : t(connections, 'startService')
   const start = async () => {
     if (
       restart &&
       !(await confirm({
-        title: '重启同步服务？',
-        body: '所有共享会短暂中断，随后由内置版本继续同步。',
-        action: '重启',
+        title: t(connections, 'restartServiceConfirm'),
+        body: t(connections, 'restartServiceBody'),
+        action: t(connections, 'restart'),
       }))
     )
       return
@@ -81,6 +84,7 @@ export function ServiceButton({ item }: { item: HealthItem }) {
 }
 
 function Socket({ name, alias, item }: { name: string; alias?: string; item?: HealthItem }) {
+  const t = useT()
   const status = item?.state
   const Icon = !status
     ? LoaderCircle
@@ -97,13 +101,13 @@ function Socket({ name, alias, item }: { name: string; alias?: string; item?: He
         <div>
           {name}
           {alias && (
-            <Copy value={alias} label="复制命令">
+            <Copy value={alias} label={t(connections, 'copyCommand')}>
               <code>{alias}</code>
             </Copy>
           )}
         </div>
         <Icon size={17} className={status ? '' : 'spin'} />
-        <span>{item?.text || '检测中'}</span>
+        <span>{item?.text || t(connections, 'checking')}</span>
       </div>
       {status && status !== 'ok' && item?.detail && <p className="socket-detail">{item.detail}</p>}
       {item?.action && item.action !== 'wizard' && <ServiceButton item={item} />}
@@ -127,23 +131,30 @@ const monitorSize = (notify: () => void) => {
   return () => narrow.removeEventListener('change', notify)
 }
 const isNarrow = () => narrow.matches
-const issue = (d: Device) => (!d.online ? '离线' : d.reverse === 'failed' ? '回连异常' : '')
+const issue = (d: Device) =>
+  !d.online ? tr(connections, 'offline') : d.reverse === 'failed' ? tr(connections, 'reverseError') : ''
 const address = (d: Device) =>
   d.method === 'local' ? osName[d.os] : d.host + (d.port && d.port !== 22 ? ':' + d.port : '')
+// 标签名称按当前语言在渲染时取值。
 const tabs = [
-  { id: 'tasks', name: '关联任务' },
-  { id: 'info', name: '连接详情' },
-  { id: 'health', name: '连接检测' },
+  { id: 'tasks', name: 'tabTasks' },
+  { id: 'info', name: 'tabInfo' },
+  { id: 'health', name: 'tabHealth' },
 ] as const
 type Tab = (typeof tabs)[number]['id']
+const tabName = (t: Translate, id: Tab) => {
+  const tab = tabs.find((item) => item.id === id)
+  return tab ? t(connections, tab.name) : ''
+}
 
 function LinkedTask({ task, device, go }: { task: SessionView; device: Device; go: () => void }) {
+  const t = useT()
   const state = shareStatus(task)
   const first = task.alpha.deviceId === device.id
   const here = first ? task.alpha : task.beta
   const there = first ? task.beta : task.alpha
   return (
-    <button type="button" className="linked-task" onClick={go} aria-label={'打开任务 ' + displayName(task)}>
+    <button type="button" className="linked-task" onClick={go} aria-label={t(connections, 'openTask', { name: displayName(task) })}>
       <TaskIcon task={task} />
       <span className="linked-title">
         <b className="ellipsis">{displayName(task)}</b>
@@ -161,7 +172,7 @@ function LinkedTask({ task, device, go }: { task: SessionView; device: Device; g
           {there.deviceId === device.id && there.os === 'windows'
             ? there.path.slice(0, 2)
             : there.deviceId === local.id
-              ? '本机'
+              ? t(connections, 'thisPc')
               : there.label}
         </span>
       </span>
@@ -174,6 +185,7 @@ function LinkedTask({ task, device, go }: { task: SessionView; device: Device; g
 export function Connection({ close, active, target, jump, add, switchDevice, scope }: ConnectionProps) {
   const { session, settings: s, overview: o, shares, ops, settingsError, overviewError } = useData()
   const { run, notify, confirm, openActivity } = useUI()
+  const t = useT()
   const mobile = useSyncExternalStore(monitorSize, isNarrow)
   const reduced = useReducedMotion()
   const devices = s?.devices ?? [local]
@@ -205,7 +217,7 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
   const only = attention && faults > 0
   const matches = remotes.filter((d) => {
     if (only && !issue(d)) return false
-    const values = [d.name, d.alias, d.host, d.user, via[d.method], osName[d.os], issue(d) || '在线']
+    const values = [d.name, d.alias, d.host, d.user, via(d.method), osName[d.os], issue(d) || t(connections, 'online')]
       .join(' ')
       .toLowerCase()
     return words.every((word) => values.includes(word))
@@ -309,7 +321,7 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
     showSection('health')
     setSending(id)
     try {
-      await run(() => api.testConnection(id), { kind: 'check', title: '测试连接', quiet: true })
+      await run(() => api.testConnection(id), { kind: 'check', title: t(connections, 'testConnection'), quiet: true })
     } catch (e) {
       notify(errorText(e), true)
     } finally {
@@ -319,9 +331,9 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
   const remove = async (device: Device) => {
     if (
       !(await confirm({
-        title: '移除「' + device.name + '」？',
-        body: '只移除面板中的连接记录，保留设备上的文件和 SSH 配置。',
-        action: '移除连接',
+        title: t(connections, 'removeTitle', { name: device.name }),
+        body: t(connections, 'removeBody'),
+        action: t(connections, 'removeConnection'),
         danger: true,
       }))
     )
@@ -331,7 +343,7 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
       const neighbors = matches.filter((h) => h.id !== device.id)
       choose(neighbors[Math.max(0, matches.indexOf(device) - 1)]?.id || '')
       setShowDetail(false)
-      notify('已移除连接')
+      notify(t(connections, 'connectionRemoved'))
     } catch (e) {
       notify(errorText(e), true)
     }
@@ -365,14 +377,14 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
             <button
               type="button"
               className="return-connections"
-              aria-label="返回连接列表"
+              aria-label={t(connections, 'backToList')}
               ref={back}
               onClick={backToList}
             >
               <ChevronLeft size={20} />
             </button>
           )}
-          管理连接
+          {t(connections, mobile ? 'manageShort' : 'manageConnections')}
           {!detail && remotes.length > 0 && <small>{remotes.length}</small>}
         </>
       }
@@ -380,15 +392,21 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
       onClose={close}
       actions={
         !session.remote && (
-          <Button kind="primary" className="add-connection" icon={Plus} onClick={() => openForm('new')}>
-            添加连接
+          <Button
+            kind="primary"
+            className="add-connection"
+            icon={Plus}
+            aria-label={t(connections, 'addConnection')}
+            onClick={() => openForm('new')}
+          >
+            {t(connections, mobile ? 'addShort' : 'addConnection')}
           </Button>
         )
       }
     >
       {(settingsError || overviewError) && <p className="error-line">{settingsError || overviewError}</p>}
       <div className="manager-frame" data-detail={detail} onKeyDown={move}>
-        <nav className="connection-index" aria-label="连接列表" inert={detail}>
+        <nav className="connection-index" aria-label={t(connections, 'connectionsList')} inert={detail}>
           {!!remotes.length && (
             <div className="index-tools">
               <div className="host-search">
@@ -396,8 +414,8 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                 <input
                   ref={search}
                   value={filter}
-                  aria-label="搜索连接"
-                  placeholder="搜索设备、地址或别名"
+                  aria-label={t(connections, 'searchConnections')}
+                  placeholder={t(connections, 'searchPlaceholder')}
                   autoComplete="off"
                   spellCheck={false}
                   onChange={(e) => {
@@ -408,7 +426,7 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                 {filter && (
                   <IconButton
                     icon={X}
-                    label="清空搜索"
+                    label={t(connections, 'clearSearch')}
                     size={14}
                     onClick={() => {
                       setFilter('')
@@ -421,8 +439,8 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                 <button
                   type="button"
                   className="issue-filter"
-                  aria-label={only ? '显示全部连接' : '只看异常设备'}
-                  title={only ? '显示全部连接' : '只看离线和回连异常的设备'}
+                  aria-label={only ? t(connections, 'showAll') : t(connections, 'onlyIssues')}
+                  title={only ? t(connections, 'showAll') : t(connections, 'onlyIssuesTitle')}
                   aria-pressed={only}
                   onClick={() => {
                     resetSelection()
@@ -445,15 +463,11 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                   type="button"
                   className="managed-host"
                   data-host={device.id}
-                  aria-label={
-                    '查看 ' +
-                    device.name +
-                    '，' +
-                    (problem || (device.unchecked ? '待检测' : '在线')) +
-                    '，' +
-                    count +
-                    ' 个任务'
-                  }
+                  aria-label={t(connections, 'viewDevice', {
+                    name: device.name,
+                    status: problem || (device.unchecked ? t(connections, 'notChecked') : t(connections, 'online')),
+                    n: count,
+                  })}
                   aria-pressed={id === device.id}
                   onClick={() => showDevice(device.id)}
                 >
@@ -468,7 +482,7 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                       <span className="ellipsis" title={address(device)}>
                         {address(device)}
                       </span>
-                      <span>{count} 个任务</span>
+                      <span>{t(connections, 'taskCount', { n: count })}</span>
                     </span>
                   </span>
                   {mobile && <ChevronRight size={15} />}
@@ -477,10 +491,10 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
             })}
             {!matches.length && (mobile || !remotes.length) && (
               <div className="index-empty" role="status">
-                {remotes.length ? '没有匹配的设备' : '尚未添加远程连接'}
+                {remotes.length ? t(connections, 'noMatch') : t(connections, 'noRemote')}
                 {!!remotes.length && (
                   <Button kind="text" small onClick={clearFilter}>
-                    清除筛选
+                    {t(connections, 'clearFilters')}
                   </Button>
                 )}
               </div>
@@ -490,20 +504,20 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
             <button className="this-machine" type="button" aria-pressed={current} onClick={() => showDevice(self.id)}>
               <Laptop size={18} />
               <span className="ellipsis">{self.name}</span>
-              <small>本机</small>
+              <small>{t(connections, 'thisPc')}</small>
             </button>
             {!session.remote && (
               <Menu
-                label="高级设置"
+                label={t(connections, 'advanced')}
                 icon={SlidersHorizontal}
                 size={16}
-                items={[{ text: 'Windows 与 Mac 双机向导', icon: ArrowUpRight, onPick: setup }]}
+                items={[{ text: t(connections, 'dualWizard'), icon: ArrowUpRight, onPick: setup }]}
               />
             )}
           </div>
         </nav>
 
-        <section className="connection-workspace" aria-label="设备信息" inert={mobile && !detail}>
+        <section className="connection-workspace" aria-label={t(connections, 'deviceInfo')} inert={mobile && !detail}>
           {d ? (
             <>
               <div className="connection-title">
@@ -519,13 +533,13 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                         d.unchecked ? 'unknown' : !connected ? 'offline' : d.reverse === 'failed' ? 'warn' : 'online'
                       }
                     >
-                      {issue(d) || (d.unchecked ? '待检测' : '在线')}
+                      {issue(d) || (d.unchecked ? t(connections, 'notChecked') : t(connections, 'online'))}
                     </span>
-                    <span>{via[d.method]}</span>
+                    <span>{via(d.method)}</span>
                     {current ? (
                       <span>{osName[d.os]}</span>
                     ) : (
-                      <Copy value={address(d)} label="复制设备地址">
+                      <Copy value={address(d)} label={t(connections, 'copyAddress')}>
                         <code>{address(d)}</code>
                       </Copy>
                     )}
@@ -533,33 +547,33 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                 </div>
                 {!current && !d.external && !session.remote && (
                   <Menu
-                    label="连接操作"
+                    label={t(connections, 'connectionActions')}
                     icon={Ellipsis}
                     items={[
-                      { text: '编辑名称', icon: Pencil, onPick: () => openForm(d) },
+                      { text: t(connections, 'editName'), icon: Pencil, onPick: () => openForm(d) },
                       {
-                        text: '移除连接',
+                        text: t(connections, 'removeConnection'),
                         divider: true,
                         danger: true,
                         icon: Trash2,
                         disabled: !!related.length,
-                        extra: related.length ? <small>被 {related.length} 个任务使用</small> : undefined,
+                        extra: related.length ? <small>{t(connections, 'usedBy', { n: related.length })}</small> : undefined,
                         onPick: () => remove(d),
                       },
                     ]}
                   />
                 )}
               </div>
-              <nav className="under-tabs connection-tabs" aria-label="设备信息栏目">
-                {tabs.map((t) => (
-                  <button type="button" aria-pressed={section === t.id} key={t.id} onClick={() => showSection(t.id)}>
-                    {t.id === 'tasks' && current ? '本机任务' : t.name}
-                    {t.id === 'tasks' && <small>{related.length}</small>}
-                    {t.id === 'health' && testing && <LoaderCircle className="spin" size={14} />}
-                    {t.id === 'health' && !testing && (issue(d) || !ready) && (
+              <nav className="under-tabs connection-tabs" aria-label={t(connections, 'deviceInfoTabs')}>
+                {tabs.map((tab) => (
+                  <button type="button" aria-pressed={section === tab.id} key={tab.id} onClick={() => showSection(tab.id)}>
+                    {tab.id === 'tasks' && current ? t(connections, 'thisPcTasks') : t(connections, tab.name)}
+                    {tab.id === 'tasks' && <small>{related.length}</small>}
+                    {tab.id === 'health' && testing && <LoaderCircle className="spin" size={14} />}
+                    {tab.id === 'health' && !testing && (issue(d) || !ready) && (
                       <CircleAlert className="warning-text" size={14} />
                     )}
-                    {section === t.id && (
+                    {section === tab.id && (
                       <motion.span className="tab-mark" layoutId="connection-tab" transition={spring} />
                     )}
                   </button>
@@ -569,7 +583,7 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                 key={id + '-' + section}
                 className="connection-panel"
                 tabIndex={0}
-                aria-label={tabs.find((t) => t.id === section)?.name}
+                aria-label={tabName(t, section)}
               >
                 <motion.div
                   initial={reduced ? false : { opacity: 0, y: 4 }}
@@ -584,18 +598,18 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                       {!related.length && (
                         <div className="no-related">
                           <FolderSync size={32} />
-                          <span>暂无关联任务</span>
+                          <span>{t(connections, 'noRelated')}</span>
                         </div>
                       )}
                       {d.external ? null : canAdd ? (
                         <Button className="new-host-task" kind="ghost" icon={Plus} onClick={() => add(id)}>
-                          新建同步
+                          {t(connections, 'newSync')}
                         </Button>
                       ) : (
                         <button className="blocked-task" onClick={() => showSection('health')}>
-                          {connected ? '同步服务未运行' : '设备已离线'}
+                          {t(connections, connected ? 'serviceNotRunning' : 'deviceOffline')}
                           <span>
-                            查看检测
+                            {t(connections, 'viewChecks')}
                             <ChevronRight size={14} />
                           </span>
                         </button>
@@ -607,17 +621,20 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                     <>
                       <dl className="facts">
                         {[
-                          ['连接方式', via[d.method]],
-                          ['操作系统', d.os === 'ssh' ? '' : osName[d.os]],
-                          ['主机地址', current ? '' : d.host],
-                          [d.os === 'docker' ? '进入容器' : '登录命令', current || d.external ? '' : command(d)],
-                          ['登录账户', d.user],
-                          ['SSH 别名', !current && d.os !== 'docker' ? d.alias : ''],
-                          ['端口', d.port ? String(d.port) : ''],
-                          ['主机指纹', d.fingerprint],
-                          ['Windows 用户', d.id === 'mac' && d.reverse ? s?.windows.user : ''],
-                          ['默认命令行', d.reverse ? s?.defaultShell : ''],
-                          ['Mac 登录密钥', d.id === 'mac' && d.reverse ? s?.windows.mac_side_key : ''],
+                          [t(connections, 'factMethod'), via(d.method)],
+                          [t(connections, 'factOs'), d.os === 'ssh' ? '' : osName[d.os]],
+                          [t(connections, 'factHost'), current ? '' : d.host],
+                          [
+                            t(connections, d.os === 'docker' ? 'enterContainer' : 'loginCommand'),
+                            current || d.external ? '' : command(d),
+                          ],
+                          [t(connections, 'loginAccount'), d.user],
+                          [t(connections, 'sshAlias'), !current && d.os !== 'docker' ? d.alias : ''],
+                          [t(connections, 'port'), d.port ? String(d.port) : ''],
+                          [t(connections, 'hostFingerprint'), d.fingerprint],
+                          [t(connections, 'windowsUser'), d.id === 'mac' && d.reverse ? s?.windows.user : ''],
+                          [t(connections, 'defaultShell'), d.reverse ? s?.defaultShell : ''],
+                          [t(connections, 'macKey'), d.id === 'mac' && d.reverse ? s?.windows.mac_side_key : ''],
                         ].map(([label, value]) =>
                           value ? (
                             <div key={label}>
@@ -643,65 +660,74 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
                           name="Tailscale"
                           item={
                             d.tailOnline === undefined
-                              ? { state: 'skipped', text: '待检测' }
-                              : { state: d.tailOnline ? 'ok' : 'error', text: d.tailOnline ? '设备在线' : '设备离线' }
+                              ? { state: 'skipped', text: t(connections, 'notChecked') }
+                              : {
+                                  state: d.tailOnline ? 'ok' : 'error',
+                                  text: t(connections, d.tailOnline ? 'deviceOnline' : 'deviceOfflineState'),
+                                }
                           }
                         />
                       )}
                       <Socket
                         name={
                           d.external
-                            ? 'Mutagen 会话'
+                            ? t(connections, 'mutagenSession')
                             : current
-                              ? '本机访问'
+                              ? t(connections, 'thisPcAccess')
                               : d.os === 'docker'
-                                ? 'Docker 容器'
-                                : 'Windows 登录 ' + osName[d.os]
+                                ? t(connections, 'dockerContainer')
+                                : t(connections, 'windowsLogin', { os: osName[d.os] })
                         }
                         alias={current || d.external ? undefined : command(d)}
                         item={
                           d.unchecked || d.tailOnline === false
-                            ? { state: 'skipped', text: '待检测' }
+                            ? { state: 'skipped', text: t(connections, 'notChecked') }
                             : connected
                               ? {
                                   state: 'ok',
-                                  text: d.external
-                                    ? '已连接'
-                                    : current
-                                      ? '可访问'
-                                      : d.os === 'docker'
-                                        ? '运行中'
-                                        : '可以免密登录',
+                                  text: t(
+                                    connections,
+                                    d.external
+                                      ? 'connected'
+                                      : current
+                                        ? 'accessible'
+                                        : d.os === 'docker'
+                                          ? 'running'
+                                          : 'passwordless',
+                                  ),
                                 }
-                              : { state: 'error', text: '连接中断', detail: d.error }
+                              : { state: 'error', text: t(connections, 'connectionLost'), detail: d.error }
                         }
                       />
                       {d.reverse && (
                         <Socket
-                          name="Mac 登录 Windows"
+                          name={t(connections, 'macLoginWindows')}
                           alias={'ssh ' + (d.reverseAlias || s?.windows.mac_side_alias || '')}
                           item={
                             !connected || d.reverse === 'unknown'
-                              ? { state: 'skipped', text: '未检测' }
+                              ? { state: 'skipped', text: t(connections, 'notTested') }
                               : d.reverse === 'ok'
-                                ? { state: 'ok', text: '可以免密登录' }
-                                : { state: 'error', text: '回连失败', detail: d.error }
+                                ? { state: 'ok', text: t(connections, 'passwordless') }
+                                : { state: 'error', text: t(connections, 'reverseFailed'), detail: d.error }
                           }
                         />
                       )}
-                      <Socket name="同步服务" item={o?.syncService} />
+                      <Socket name={t(connections, 'syncService')} item={o?.syncService} />
                       {!session.remote && connected && d.reverse === 'failed' && <ReverseAccess device={d} />}
                       {check && (
                         <button type="button" className="last-check" onClick={() => openActivity(check.id)}>
-                          {testing ? '查看检测过程' : '查看检测记录'}
+                          {t(connections, testing ? 'viewChecking' : 'viewCheckLog')}
                           <span>
                             {testing
                               ? check.current
-                              : check.status === 'failed'
-                                ? '失败'
-                                : check.status === 'succeeded'
-                                  ? '成功'
-                                  : '已取消'}
+                              : t(
+                                  connections,
+                                  check.status === 'failed'
+                                    ? 'failed'
+                                    : check.status === 'succeeded'
+                                      ? 'succeeded'
+                                      : 'cancelled',
+                                )}
                           </span>
                           <ChevronRight size={14} />
                         </button>
@@ -713,24 +739,24 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
               <div className="connection-foot">
                 <span className="check-time" role="status">
                   {d.external
-                    ? '来自 Mutagen'
+                    ? t(connections, 'fromMutagen')
                     : testing
-                      ? '正在检测…'
+                      ? t(connections, 'checkingEllipsis')
                       : check?.status === 'failed'
-                        ? '检测失败'
+                        ? t(connections, 'checkFailed')
                         : check?.status === 'succeeded'
-                          ? '检测通过'
+                          ? t(connections, 'checkPassed')
                           : d.checkedAt
-                            ? formatTime(d.checkedAt) + ' 检测'
-                            : '尚未检测'}
+                            ? t(connections, 'checkedAt', { time: formatTime(d.checkedAt) })
+                            : t(connections, 'neverChecked')}
                 </span>
                 {!d.external && (
                   <Button className="test-host" busy={testing} icon={RefreshCw} onClick={test}>
-                    测试连接
+                    {t(connections, 'testConnection')}
                   </Button>
                 )}
                 <Button kind="ghost" className="view-device-tasks" onClick={() => switchDevice(id)}>
-                  {scope === id ? '返回主页' : '在主页查看'}
+                  {t(connections, scope === id ? 'backHome' : 'viewOnHome')}
                   <ArrowUpRight size={15} />
                 </Button>
               </div>
@@ -738,9 +764,9 @@ export function Connection({ close, active, target, jump, add, switchDevice, sco
           ) : (
             <div className="manager-blank" role="status">
               <Search size={32} />
-              <p>没有匹配的设备</p>
+              <p>{t(connections, 'noMatch')}</p>
               <Button kind="text" small onClick={clearFilter}>
-                清除筛选
+                {t(connections, 'clearFilters')}
               </Button>
             </div>
           )}
@@ -760,32 +786,34 @@ function TaskIcon({ task }: { task: SessionView }) {
   )
 }
 
-const ruleWord: Record<WindowsSSH['sshRule'], [boolean, string]> = {
-  restricted: [true, '只允许 Mac'],
-  broad: [true, '允许的地址比 Mac 多'],
-  disabled: [false, '被停用'],
-  missing: [false, '没有规则'],
+const ruleWord: Record<WindowsSSH['sshRule'], [boolean, keyof typeof connections]> = {
+  restricted: [true, 'ruleRestricted'],
+  broad: [true, 'ruleBroad'],
+  disabled: [false, 'ruleDisabled'],
+  missing: [false, 'ruleMissing'],
 }
 
 function Security({ ssh }: { ssh: WindowsSSH }) {
-  const [ruleOk, ruleText] = ruleWord[ssh.sshRule]
+  const t = useT()
+  const [ruleOk, ruleKey] = ruleWord[ssh.sshRule]
+  const ruleText = t(connections, ruleKey)
   const items: [boolean, string, string][] = [
     [
       ssh.sshd.installed && ssh.sshd.automatic && ssh.sshd.running,
-      'SSH 服务',
+      t(connections, 'sshService'),
       ssh.sshd.installed
         ? ssh.sshd.running
           ? ssh.sshd.automatic
-            ? '运行中，开机自动启动'
-            : '运行中，但不会开机启动'
-          : '没有运行'
-        : '没有安装',
+            ? t(connections, 'sshAuto')
+            : t(connections, 'sshRunning')
+          : t(connections, 'sshStopped')
+        : t(connections, 'sshMissing'),
     ],
-    [ruleOk, 'SSH 防火墙', ruleText],
+    [ruleOk, t(connections, 'sshFirewall'), ruleText],
     [
       ssh.panelRuleOk,
-      `控制面板防火墙（${ssh.port}）`,
-      ssh.panelRuleOk ? '只允许 Mac' : (ssh.panelRuleProblem ?? '没有规则'),
+      t(connections, 'panelFirewall', { port: ssh.port }),
+      ssh.panelRuleOk ? t(connections, 'ruleRestricted') : (ssh.panelRuleProblem ?? t(connections, 'ruleMissing')),
     ],
   ]
   const broken = items.some(([ok]) => !ok)
@@ -802,7 +830,7 @@ function Security({ ssh }: { ssh: WindowsSSH }) {
       </ul>
       {broken && (
         <Button kind="text" small onClick={setup}>
-          去修复
+          {t(connections, 'fixIt')}
         </Button>
       )}
     </div>

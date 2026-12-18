@@ -6,6 +6,8 @@ import { baseName } from '../format'
 import { batches, progress } from '../transfers'
 import { useUI } from '../panel'
 import { shareKey } from '../status'
+import { useT } from '../i18n'
+import { connections } from '../i18n/connections'
 import { Reels, glide } from './art'
 
 const indices = Array.from({ length: 256 }, (_, i) => i)
@@ -30,6 +32,7 @@ function raster(x: number, y: number, type: string) {
 // 256 个光点按批次比例点亮。悬停显示当前路径，点击查看真实传输详情。
 function Pixels({ v, received, total }: { v: SessionView; received: number; total: number }) {
   const { openActivity } = useUI()
+  const t = useT()
   const [focus, setFocus] = useState<number | null>(null)
   const count = Math.min(256, Math.floor((received * 256) / total))
   const current = batches(v).find((b) => b.path)
@@ -47,7 +50,7 @@ function Pixels({ v, received, total }: { v: SessionView; received: number; tota
       <button
         type="button"
         className="matrix pixel-input"
-        aria-label={'查看传输，已接收 ' + received + ' / ' + total + ' 个文件'}
+        aria-label={t(connections, 'viewTransfers', { a: received, b: total, n: total })}
         onPointerMove={hover}
         onFocus={(e) => {
           if (e.target.matches(':focus-visible')) setFocus(Math.min(255, count))
@@ -87,9 +90,9 @@ function Pixels({ v, received, total }: { v: SessionView; received: number; tota
             exit={{ opacity: 0, y: 4 }}
             style={{ left: Math.min(75, Math.max(25, ((x + 0.5) / 32) * 100)) + '%' }}
           >
-            <b className="ellipsis">{current?.path ? baseName(current.path) : '传输进度'}</b>
+            <b className="ellipsis">{current?.path ? baseName(current.path) : t(connections, 'transferProgress')}</b>
             <small>
-              {received} / {total} · 查看传输
+              {received} / {total} · {t(connections, 'viewTransfersLabel')}
             </small>
           </motion.div>
         )}
@@ -99,6 +102,7 @@ function Pixels({ v, received, total }: { v: SessionView; received: number; tota
 }
 
 export function Matrix({ v }: { v: SessionView }) {
+  const t = useT()
   const state = shareStatus(v)
   const c = conflictCount(v) + problemCount(v)
   const total = progress(v)
@@ -106,22 +110,26 @@ export function Matrix({ v }: { v: SessionView }) {
   const tile = state.kind
   const metric = percent !== null ? percent : c || null
   const mode = percent !== null ? 'transfer' : c ? 'issue' : tile
-  const words =
+  const words = t(
+    connections,
     tile === 'paused'
-      ? '已暂停'
+      ? 'paused'
       : tile === 'ok'
-        ? '已同步'
+        ? 'synced'
         : tile === 'active'
-          ? '同步中'
+          ? 'syncing'
           : tile === 'pending'
-            ? v.state === 'disconnected'
-              ? '未连接'
-              : v.state === 'unknown'
-                ? '未知状态'
-                : '连接中'
+            ? v.rawStatus === 'daemon-stopped'
+              ? 'serviceStopped'
+              : v.state === 'disconnected'
+                ? 'notConnected'
+                : v.state === 'unknown'
+                  ? 'unknownState'
+                  : 'connecting'
             : v.missing
-              ? '待重建'
-              : '已中断'
+              ? 'needsRebuild'
+              : 'interrupted',
+  )
   const rasterDots = useMemo(
     () =>
       indices.map((i) => (
@@ -151,11 +159,15 @@ export function Matrix({ v }: { v: SessionView }) {
                 <Reels value={metric} />
                 <span className={mode === 'issue' ? 'unit issue-unit' : 'unit'}>
                   {mode === 'issue'
-                    ? conflictCount(v) && problemCount(v)
-                      ? '项待处理'
-                      : conflictCount(v)
-                        ? '个冲突'
-                        : '个异常'
+                    ? t(
+                        connections,
+                        conflictCount(v) && problemCount(v)
+                          ? 'needsAttention'
+                          : conflictCount(v)
+                            ? 'conflictUnit'
+                            : 'problemUnit',
+                        { n: metric },
+                      )
                     : '%'}
                 </span>
               </>

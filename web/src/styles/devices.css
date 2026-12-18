@@ -738,6 +738,13 @@ button.pair-knot > span {
   }
 }
 @media (max-width: 375px) {
+  .composer .dialog-head:lang(en) {
+    gap: 3px;
+  }
+  .composer .dialog-head:lang(en) .dialog-title {
+    font-size: 16px;
+    letter-spacing: -0.02em;
+  }
   .composer button.mode-trigger {
     font-size: 12px;
   }

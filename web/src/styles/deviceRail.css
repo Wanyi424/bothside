@@ -112,6 +112,9 @@
   padding-inline: 8px;
   border-radius: 11px;
 }
+.rail-manage .short-action {
+  display: none;
+}
 .rail-manage:hover {
   background: var(--hover);
 }
@@ -267,7 +270,16 @@
     flex-shrink: 0;
   }
 }
-@media (max-width: 368px) {
+/* 窄屏保留连接入口和工具栏各自的点击区域。 */
+@media (max-width: 470px) {
+  .rail-manage .long-action {
+    display: none;
+  }
+  .rail-manage .short-action {
+    display: inline;
+  }
+}
+@media (max-width: 422px) {
   .bar .bar-inner {
     column-gap: 8px;
   }
@@ -278,12 +290,14 @@
   .bar .wordmark svg {
     width: 26px;
   }
+  .rail-manage:lang(en) svg {
+    display: none;
+  }
+}
+@media (max-width: 374px) {
   .bar .nav-tools .icon-btn,
   .bar .history {
     width: 27px;
-  }
-  .rail-manage .long-action {
-    display: none;
   }
   .scope-list {
     gap: 2px;
@@ -296,6 +310,17 @@
   .host-glyph svg {
     width: 13px;
     height: 13px;
+  }
+}
+@media (max-width: 366px) {
+  .bar .wordmark span {
+    display: none;
+  }
+  .bar .wordmark svg {
+    width: 34px;
+  }
+  .rail-manage:lang(en) svg {
+    display: block;
   }
 }
 .desk .shelf-head .new-folder {

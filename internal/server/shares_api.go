@@ -20,24 +20,24 @@ func (s *Server) routeSessions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sessions/{id}/pause", s.quickAction("id", (*shares.Service).Pause))
 	mux.HandleFunc("POST /api/sessions/{id}/resume", s.quickAction("id", (*shares.Service).Resume))
 	mux.HandleFunc("POST /api/sessions/{id}/flush", s.quickAction("id", (*shares.Service).Flush))
-	mux.HandleFunc("POST /api/sessions/{id}/wait", s.longAction("id", "同步并等待", (*shares.Service).FlushWait))
-	mux.HandleFunc("POST /api/sessions/{id}/adopt", s.longAction("id", "接管", (*shares.Service).Adopt))
-	mux.HandleFunc("DELETE /api/sessions/{id}", s.longAction("id", "删除", (*shares.Service).Delete))
+	mux.HandleFunc("POST /api/sessions/{id}/wait", s.longAction("id", "同步并等待", "Sync and wait", (*shares.Service).FlushWait))
+	mux.HandleFunc("POST /api/sessions/{id}/adopt", s.longAction("id", "接管", "Take over", (*shares.Service).Adopt))
+	mux.HandleFunc("DELETE /api/sessions/{id}", s.longAction("id", "移除同步", "Remove sync", (*shares.Service).Delete))
 	mux.HandleFunc("PUT /api/sessions/{id}/ignores", s.handleUpdateIgnores)
-	mux.HandleFunc("POST /api/shares/{name}/recreate", s.longAction("name", "重新创建", (*shares.Service).Recreate))
+	mux.HandleFunc("POST /api/shares/{name}/recreate", s.longAction("name", "重新创建", "Recreate", (*shares.Service).Recreate))
 	mux.HandleFunc("DELETE /api/shares/{name}", s.quickAction("name", (*shares.Service).RemoveMissing))
 }
 
 // sharesOrError 返回共享目录服务；找不到 Mutagen 时写好错误响应并返回 nil。
-func (s *Server) sharesOrError(w http.ResponseWriter) *shares.Service {
+func (s *Server) sharesOrError(w http.ResponseWriter, r *http.Request) *shares.Service {
 	if s.opts.Shares == nil {
-		writeError(w, http.StatusServiceUnavailable, "找不到内置的 Mutagen，无法操作同步会话。请检查 bothside 安装文件夹里是否有 mutagen.exe。")
+		writeErr(w, r, http.StatusServiceUnavailable, "找不到内置的 Mutagen，无法操作同步会话。请检查 bothside 安装文件夹里是否有 mutagen.exe。", "Mutagen is missing. Check that mutagen.exe is in the bothside installation folder.")
 	}
 	return s.opts.Shares
 }
 
 func (s *Server) handlePreflight(w http.ResponseWriter, r *http.Request) {
-	sv := s.sharesOrError(w)
+	sv := s.sharesOrError(w, r)
 	if sv == nil {
 		return
 	}
@@ -56,7 +56,7 @@ func (s *Server) handlePreflight(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
-	sv := s.sharesOrError(w)
+	sv := s.sharesOrError(w, r)
 	if sv == nil {
 		return
 	}
@@ -64,7 +64,7 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	s.startOp(w, "share", "添加共享「"+req.Name+"」", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
+	s.startOp(w, r, "share", "创建同步「"+req.Name+"」", "Create sync “"+req.Name+"”", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
 		op.SetShareName(req.Name)
 		if err := sv.Create(ctx, req); err != nil {
 			return nil, err
@@ -75,7 +75,7 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateIgnores(w http.ResponseWriter, r *http.Request) {
-	sv := s.sharesOrError(w)
+	sv := s.sharesOrError(w, r)
 	if sv == nil {
 		return
 	}
@@ -91,7 +91,7 @@ func (s *Server) handleUpdateIgnores(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := s.sessionName(id)
-	s.startOp(w, "share", "修改「"+name+"」的忽略规则", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
+	s.startOp(w, r, "share", "修改「"+name+"」的忽略规则", "Edit ignore rules for “"+name+"”", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
 		op.SetShareName(name)
 		return nil, sv.UpdateIgnores(ctx, id, req.IgnoreVCS, req.Ignores)
 	})
@@ -115,7 +115,7 @@ func (s *Server) sessionName(id string) string {
 // Mutagen 还接受前缀和名称选择器，面板只操作用户实际选中的完整会话 ID。
 func (s *Server) allowTask(w http.ResponseWriter, r *http.Request, id string) bool {
 	if s.sessionCache == nil {
-		writeError(w, 503, "无法读取同步任务")
+		writeErr(w, r, 503, "无法读取同步任务", "Sync sessions could not be read")
 		return false
 	}
 	list, err := s.sessionCache.List(r.Context())
@@ -132,19 +132,19 @@ func (s *Server) allowTask(w http.ResponseWriter, r *http.Request, id string) bo
 			_, alpha := sessions.Resolve(v.Alpha, cfg)
 			_, beta := sessions.Resolve(v.Beta, cfg)
 			if !alpha || !beta {
-				writeError(w, 403, "远程面板只能操作已保存连接的任务")
+				writeErr(w, r, 403, "远程面板只能操作已保存连接的任务", "The remote panel can only manage sessions that use saved connections")
 				return false
 			}
 		}
 		return true
 	}
-	writeError(w, 404, "同步任务已不存在")
+	writeErr(w, r, 404, "同步任务已不存在", "This sync session no longer exists")
 	return false
 }
 
 func (s *Server) quickAction(param string, fn func(*shares.Service, context.Context, string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sv := s.sharesOrError(w)
+		sv := s.sharesOrError(w, r)
 		if sv == nil {
 			return
 		}
@@ -165,9 +165,9 @@ func (s *Server) quickAction(param string, fn func(*shares.Service, context.Cont
 }
 
 // longAction 是耗时的操作（删除、接管、重新创建），在后台进行，页面显示过程。
-func (s *Server) longAction(param, verb string, fn func(*shares.Service, context.Context, string) error) http.HandlerFunc {
+func (s *Server) longAction(param, verb, verbEn string, fn func(*shares.Service, context.Context, string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sv := s.sharesOrError(w)
+		sv := s.sharesOrError(w, r)
 		if sv == nil {
 			return
 		}
@@ -179,7 +179,7 @@ func (s *Server) longAction(param, verb string, fn func(*shares.Service, context
 		if param == "id" {
 			name = s.sessionName(key)
 		}
-		s.startOp(w, "share", verb+"「"+name+"」", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
+		s.startOp(w, r, "share", verb+"「"+name+"」", verbEn+" “"+name+"”", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
 			op.SetShareName(name)
 			return nil, fn(sv, ctx, key)
 		})

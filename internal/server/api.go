@@ -3,6 +3,8 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+
+	"bothside/internal/i18n"
 )
 
 // sessionResponse 告诉页面当前的访问情况：是不是远程访问、是否已登录等。
@@ -42,7 +44,7 @@ const maxBodyBytes = 64 << 10
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "请求内容格式不正确")
+		writeErr(w, r, http.StatusBadRequest, "请求内容格式不正确", "The request body is not valid JSON")
 		return false
 	}
 	return true
@@ -55,9 +57,14 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeError 返回错误。message 是给用户看的中文说明。
+// writeError 返回错误。message 是给用户看的说明，在不知道页面语言的地方使用（始终是中文）。
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
+}
+
+// writeErr 按页面所选的语言返回错误：zh 是中文说明，en 是对应的英文。
+func writeErr(w http.ResponseWriter, r *http.Request, status int, zh, en string) {
+	writeError(w, status, i18n.T(r.Context(), zh, en))
 }
 
 func writeOK(w http.ResponseWriter) {

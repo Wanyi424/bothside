@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/proc"
 )
@@ -86,9 +86,9 @@ func ReadStatus(ctx context.Context) (Status, error) {
 	var st Status
 	if err := json.Unmarshal(stdout.Bytes(), &st); err != nil {
 		if runErr != nil {
-			return Status{}, fmt.Errorf("无法读取 Tailscale 状态：%v：%s", runErr, strings.TrimSpace(stderr.String()))
+			return Status{}, errors.New(i18n.F(ctx, "无法读取 Tailscale 状态：%v：%s", "Could not read the Tailscale status: %v: %s", runErr, strings.TrimSpace(stderr.String())))
 		}
-		return Status{}, fmt.Errorf("无法解析 Tailscale 的输出：%w", err)
+		return Status{}, errors.New(i18n.F(ctx, "无法解析 Tailscale 的输出：%v", "Could not parse Tailscale's output: %v", err))
 	}
 	logSummary(ctx, st)
 	return st, nil
@@ -99,13 +99,13 @@ func logSummary(ctx context.Context, st Status) {
 	if !ops.Enabled(ctx) {
 		return
 	}
-	lines := []string{fmt.Sprintf("Tailscale 状态：%s；本机 %s（%s）", st.BackendState, st.Self.ShortName(), st.Self.IPv4())}
+	lines := []string{i18n.F(ctx, "Tailscale 状态：%s；本机 %s（%s）", "Tailscale status: %s; this computer %s (%s)", st.BackendState, st.Self.ShortName(), st.Self.IPv4())}
 	for _, p := range st.Peer {
-		online := "不在线"
+		online := i18n.T(ctx, "不在线", "offline")
 		if p.Online {
-			online = "在线"
+			online = i18n.T(ctx, "在线", "online")
 		}
-		lines = append(lines, fmt.Sprintf("  设备 %s · %s · %s · %s", p.ShortName(), p.OS, p.IPv4(), online))
+		lines = append(lines, i18n.F(ctx, "  设备 %s · %s · %s · %s", "  Device %s · %s · %s · %s", p.ShortName(), p.OS, p.IPv4(), online))
 	}
 	ops.Info(ctx, strings.Join(lines, "\n"))
 }

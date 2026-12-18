@@ -2,16 +2,11 @@ import { useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { Button, IconButton } from '../ui/controls'
 import { api, errorText } from '../api'
+import { useT } from '../i18n'
+import { settings } from '../i18n/settings'
 
-export function PasswordForm({
-  done,
-  passwordSet,
-  action = '保存密码',
-}: {
-  done: () => Promise<void>
-  passwordSet: boolean
-  action?: string
-}) {
+export function PasswordForm({ done, passwordSet, action }: { done: () => Promise<void>; passwordSet: boolean; action?: string }) {
+  const t = useT()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [show, setShow] = useState(false)
@@ -44,7 +39,7 @@ export function PasswordForm({
       }}
     >
       <div className="field">
-        <label htmlFor="new-password">{passwordSet ? '新访问密码' : '访问密码'}</label>
+        <label htmlFor="new-password">{t(settings, passwordSet ? 'newPassword' : 'accessPassword')}</label>
         <div className="password-field">
           <input
             id="new-password"
@@ -57,10 +52,10 @@ export function PasswordForm({
             type={show ? 'text' : 'password'}
             autoComplete="new-password"
             className="input"
-            placeholder="至少 8 个字符"
+            placeholder={t(settings, 'atLeast8')}
           />
           <IconButton
-            label={show ? '隐藏密码' : '显示密码'}
+            label={t(settings, show ? 'hidePassword' : 'showPassword')}
             icon={show ? EyeOff : Eye}
             size={16}
             onClick={() => setShow(!show)}
@@ -68,7 +63,7 @@ export function PasswordForm({
         </div>
       </div>
       <label className="field">
-        确认密码
+        {t(settings, 'confirmPassword')}
         <input
           value={confirm}
           type={show ? 'text' : 'password'}
@@ -76,21 +71,26 @@ export function PasswordForm({
             setConfirm(e.target.value)
             setErr('')
           }}
-          placeholder="再输入一次"
+          placeholder={t(settings, 'enterAgain')}
           autoComplete="new-password"
           className="input"
         />
       </label>
       {short || long || mismatch || err ? (
         <small className="danger-text" role="alert">
-          {err || (short ? '密码至少需要 8 个字符' : long ? '密码最多 72 字节' : '两次密码不一致')}
+          {err ||
+            (short
+              ? t(settings, 'passwordShort')
+              : long
+                ? t(settings, 'passwordLong')
+                : t(settings, 'passwordMismatch'))}
         </small>
       ) : (
-        passwordSet && <small className="muted">其他设备需要用新密码重新登录。</small>
+        passwordSet && <small className="muted">{t(settings, 'reloginNote')}</small>
       )}
       <div className="form-end">
         <Button type="submit" kind="primary" busy={busy} disabled={!canSave}>
-          {action}
+          {action ?? t(settings, 'savePassword')}
         </Button>
       </div>
     </form>

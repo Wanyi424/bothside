@@ -1,5 +1,7 @@
 import { useState, type KeyboardEvent } from 'react'
 import { X } from 'lucide-react'
+import { useT } from '../i18n'
+import { syncs } from '../i18n/syncs'
 
 export type Rules = { ignores: string[]; ignoreVcs: boolean }
 export const cleanRuleList = (text: string) =>
@@ -21,6 +23,7 @@ export function RuleFields({
   onChange: (next: Rules) => void
   disabled?: boolean
 }) {
+  const t = useT()
   const [draft, setDraft] = useState('')
   const commit = (text = draft) => {
     const ignores = cleanRuleList([...value.ignores, text].join('\n'))
@@ -47,7 +50,12 @@ export function RuleFields({
         {value.ignores.map((rule, i) => (
           <span className="rule-tag" key={rule}>
             <code>{rule}</code>
-            <button type="button" disabled={disabled} onClick={() => remove(i)} aria-label={'移除规则 ' + rule}>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => remove(i)}
+              aria-label={t(syncs, 'removeRule', { rule })}
+            >
               <X size={13} />
             </button>
           </span>
@@ -56,8 +64,8 @@ export function RuleFields({
           type="text"
           disabled={disabled}
           spellCheck={false}
-          aria-label="添加忽略规则"
-          placeholder={value.ignores.length ? '回车添加' : '如 *.log，回车添加'}
+          aria-label={t(syncs, 'addIgnoreRule')}
+          placeholder={t(syncs, value.ignores.length ? 'enterToAdd' : 'enterToAddExample')}
           value={draft}
           onKeyDown={onKey}
           onChange={(e) => setDraft(e.target.value)}
@@ -78,7 +86,7 @@ export function RuleFields({
           checked={value.ignoreVcs}
           onChange={(e) => onChange({ ...value, ignoreVcs: e.target.checked })}
         />
-        忽略版本控制目录（.git 等）
+        {t(syncs, 'ignoreVcs')}
       </label>
     </div>
   )

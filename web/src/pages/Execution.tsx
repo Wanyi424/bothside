@@ -6,9 +6,12 @@ import type { OpSnapshot } from '../api'
 import { formatTime } from '../format'
 import { duration, timeCost, label, type Task } from './tasks'
 import { glide } from './art'
+import { useT } from '../i18n'
+import { activity } from '../i18n/activity'
 
 type JobProps = { task: Task; op: OpSnapshot; jump: () => void; retry: () => void; testing: boolean }
 export function Execution({ task, op, jump, retry, testing }: JobProps) {
+  const t = useT()
   const failedStep = op.steps.findIndex((s) => s.status === 'failed')
   const [step, setStep] = useState(failedStep)
   useEffect(() => {
@@ -38,18 +41,18 @@ export function Execution({ task, op, jump, retry, testing }: JobProps) {
         <div className="jr-receipt-top">
           <span className="jr-outcome">
             <Status className={running ? 'spin' : ''} size={16} />
-            {label[op.status]}
+            {label(op.status)}
           </span>
           <time>{formatTime(op.startedAt)}</time>
           {canTest && (
             <button type="button" className="jr-ink-button" onClick={retry} disabled={testing}>
               <RefreshCw size={14} />
-              {testing ? '正在测试' : '重新测试'}
+              {testing ? t(activity, 'testing') : t(activity, 'testAgain')}
             </button>
           )}
           {task.share && (
             <button type="button" className="jr-ink-button" onClick={jump}>
-              查看目录
+              {t(activity, 'viewFolder')}
               <ArrowUpRight size={14} />
             </button>
           )}
@@ -58,9 +61,9 @@ export function Execution({ task, op, jump, retry, testing }: JobProps) {
         {op.error && <p role="alert">{op.error}</p>}
       </div>
       <div className="jr-time-summary">
-        <strong>{large ? '执行输出' : '执行步骤'}</strong>
+        <strong>{t(activity, large ? 'runOutput' : 'runSteps')}</strong>
         <span>
-          {running ? '已用' : '用时'} <b>{timeCost(total)}</b>
+          {t(activity, running ? 'elapsed' : 'totalTime')} <b>{timeCost(total)}</b>
         </span>
       </div>
       <div className="jr-stage-collapse" data-open={!large} inert={large}>
@@ -88,7 +91,7 @@ export function Execution({ task, op, jump, retry, testing }: JobProps) {
                     <button
                       type="button"
                       aria-pressed={step === i}
-                      aria-description="查看这一步的输出"
+                      aria-description={t(activity, 'viewStepOutput')}
                       className="jr-step"
                       data-status={s.status}
                       onClick={() => select(i)}
@@ -106,7 +109,7 @@ export function Execution({ task, op, jump, retry, testing }: JobProps) {
                           }}
                         />
                       </span>
-                      <span className="jr-duration">{s.status === 'skipped' ? '已跳过' : timeCost(costs[i])}</span>
+                      <span className="jr-duration">{s.status === 'skipped' ? t(activity, 'skipped') : timeCost(costs[i])}</span>
                       <ChevronRight size={14} />
                     </button>
                   </motion.li>
@@ -114,7 +117,7 @@ export function Execution({ task, op, jump, retry, testing }: JobProps) {
               })}
             </AnimatePresence>
           </ol>
-          {silent > 10 && <p className="jr-silent">{silent} 秒没有新输出，仍在运行</p>}
+          {silent > 10 && <p className="jr-silent">{t(activity, 'silent', { n: silent })}</p>}
         </div>
       </div>
       <TerminalOutput op={op} step={step} reset={reset} large={large} expand={expand} />

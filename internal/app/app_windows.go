@@ -14,6 +14,7 @@ import (
 
 	"bothside/internal/config"
 	"bothside/internal/health"
+	"bothside/internal/i18n"
 	"bothside/internal/install"
 	"bothside/internal/mutagen"
 	"bothside/internal/ops"
@@ -39,22 +40,24 @@ const maxLogBytes = 5 << 20
 
 // Run 启动 bothside，一直运行到用户从托盘菜单退出。
 func Run(opts Options) error {
-	configFile, logFile, err := filePaths()
+	lang := i18n.System()
+	startupTitle := lang.T("bothside 无法启动", "Could not start bothside")
+	configFile, logFile, err := filePaths(lang)
 	if err != nil {
-		_ = winsys.Alert("bothside 无法启动", err.Error())
+		_ = winsys.Alert(startupTitle, err.Error())
 		return err
 	}
-	logger, closeLog, err := openLog(logFile)
+	logger, closeLog, err := openLog(logFile, lang)
 	if err != nil {
-		_ = winsys.Alert("bothside 无法启动", err.Error())
+		_ = winsys.Alert(startupTitle, err.Error())
 		return err
 	}
 	defer closeLog()
 
-	store, firstRun, err := config.Open(configFile)
+	store, firstRun, err := config.OpenWithLang(configFile, lang)
 	if err != nil {
 		logger.Error("读取配置文件失败", "错误", err)
-		alert(logger, "bothside 无法启动", err.Error())
+		alert(logger, startupTitle, err.Error())
 		return err
 	}
 	port := store.Get().Panel.Port
@@ -85,17 +88,21 @@ func Run(opts Options) error {
 	if err := srv.StartLocal(); err != nil {
 		addr := fmt.Sprintf("127.0.0.1:%d", port)
 		logger.Error("无法开启控制面板", "地址", addr, "错误", err)
-		alert(logger, "bothside 无法启动", portErrorMessage(addr, port, err, configFile, logFile))
+		alert(logger, startupTitle, portErrorMessage(addr, port, err, configFile, logFile, lang))
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go srv.RunRemote(ctx)
-	go monitor(ctx, srv.SessionReader(), store, logger)
 
 	tray.Run(tray.Options{
+		Language: store.Get().TrayLanguage,
+		SaveLanguage: func(next i18n.Lang) error {
+			return store.UpdateWithLang(tray.Language(), func(c *config.Config) { c.TrayLanguage = next })
+		},
 		KeepRunning: func() bool { return !store.Get().StopOnExit },
 		OnReady: func() {
+			go monitor(ctx, srv.SessionReader(), store, logger)
 			if !opts.Background {
 				openPanel(panelURL, logger)
 			}
@@ -116,30 +123,30 @@ func Run(opts Options) error {
 }
 
 // filePaths 返回配置文件和日志文件的位置，见 docs/design.md 第 14 节。
-func filePaths() (configFile, logFile string, err error) {
+func filePaths(lang i18n.Lang) (configFile, logFile string, err error) {
 	roaming, err := os.UserConfigDir() // %APPDATA%
 	if err != nil {
-		return "", "", fmt.Errorf("找不到用户配置文件夹：%w", err)
+		return "", "", fmt.Errorf(lang.T("找不到用户配置文件夹：%w", "Could not locate your configuration folder: %w"), err)
 	}
 	local, err := os.UserCacheDir() // %LOCALAPPDATA%
 	if err != nil {
-		return "", "", fmt.Errorf("找不到用户本地数据文件夹：%w", err)
+		return "", "", fmt.Errorf(lang.T("找不到用户本地数据文件夹：%w", "Could not locate your local app data folder: %w"), err)
 	}
 	return filepath.Join(roaming, "bothside", "config.yaml"),
 		filepath.Join(local, "bothside", "logs", "bothside.log"), nil
 }
 
 // openLog 打开日志文件。超过 5MB 时，把旧日志改名为 bothside.log.1，只保留这一份旧日志。
-func openLog(path string) (*slog.Logger, func(), error) {
+func openLog(path string, lang i18n.Lang) (*slog.Logger, func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, nil, fmt.Errorf("创建日志文件夹失败：%w", err)
+		return nil, nil, fmt.Errorf(lang.T("创建日志文件夹失败：%w", "Could not create the log folder: %w"), err)
 	}
 	if info, err := os.Stat(path); err == nil && info.Size() > maxLogBytes {
 		_ = os.Rename(path, path+".1")
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		return nil, nil, fmt.Errorf("打开日志文件失败：%w", err)
+		return nil, nil, fmt.Errorf(lang.T("打开日志文件失败：%w", "Could not open the log file: %w"), err)
 	}
 	// 用到的第三方库（比如托盘）会用标准 log 输出，一并写进日志文件。
 	log.SetOutput(f)

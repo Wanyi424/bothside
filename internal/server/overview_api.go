@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"bothside/internal/health"
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 )
 
@@ -27,28 +27,55 @@ func overviewCacheTTL(v health.Overview) time.Duration {
 	return 30 * time.Second
 }
 
+// overviewEntry 是某一种语言的检测结果。各语言分别缓存，互不影响。
+type overviewEntry struct {
+	at    time.Time
+	value health.Overview
+}
+
 type overviewCache struct {
-	auto       sync.Mutex
-	mu         sync.Mutex
-	at         time.Time
-	value      health.Overview
+	auto sync.Mutex
+	mu   sync.Mutex
+	m    map[i18n.Lang]*overviewEntry
+	// generation 在缓存失效时递增，用来丢弃失效之前开始、尚未完成的检测。
 	generation uint64
+}
+
+func (c *overviewCache) entry(lang i18n.Lang) *overviewEntry {
+	if c.m == nil {
+		c.m = map[i18n.Lang]*overviewEntry{}
+	}
+	e := c.m[lang]
+	if e == nil {
+		e = &overviewEntry{}
+		c.m[lang] = e
+	}
+	return e
 }
 
 func (c *overviewCache) invalidate() {
 	c.mu.Lock()
-	c.at = time.Time{}
+	c.m = map[i18n.Lang]*overviewEntry{}
 	c.generation++
 	c.mu.Unlock()
 }
 
 // 调用方持有 overview.mu，保证缓存更新和推送的顺序一致。
-func (s *Server) publishOverview(v health.Overview) {
+// 结果记在 lang 的缓存里；其他语言的页面收到的是它们自己语言的缓存，只跟随检测状态。
+func (s *Server) publishOverview(v health.Overview, lang i18n.Lang) {
 	if v.CheckedAt.IsZero() {
 		v.CheckedAt = time.Now()
 	}
-	s.overview.value, s.overview.at = v, time.Now()
-	s.hub.publish("overview", v)
+	e := s.overview.entry(lang)
+	e.value, e.at = v, time.Now()
+	s.hub.publishFunc("overview", func(l i18n.Lang) any {
+		if l == lang {
+			return v
+		}
+		own := s.overview.entry(l).value
+		own.Checking, own.SetupDone = v.Checking, v.SetupDone
+		return own
+	})
 }
 
 func (s *Server) routeOverview(mux *http.ServeMux) {
@@ -59,16 +86,28 @@ func (s *Server) routeOverview(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/daemon/stop", localOnly(s.handleDaemonStop))
 }
 
+// anyChecking 判断是否有检测正在进行，不论语言。
+func (c *overviewCache) anyChecking() bool {
+	for _, e := range c.m {
+		if e.value.Checking {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Health == nil {
-		writeError(w, http.StatusServiceUnavailable, "链路检测不可用")
+		writeErr(w, r, http.StatusServiceUnavailable, "链路检测不可用", "Connection checks are unavailable")
 		return
 	}
+	lang := i18n.From(r.Context())
 	c := &s.overview
 	// 已有手动检测结果时，直接返回，不等较早启动的自动检测。
 	c.mu.Lock()
-	if c.value.Checking || (r.URL.Query().Get("fresh") != "1" && time.Since(c.at) < overviewCacheTTL(c.value)) {
-		value := c.value
+	e := c.entry(lang)
+	if c.anyChecking() || (r.URL.Query().Get("fresh") != "1" && time.Since(e.at) < overviewCacheTTL(e.value)) {
+		value := e.value
 		c.mu.Unlock()
 		writeJSON(w, http.StatusOK, value)
 		return
@@ -78,19 +117,23 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	c.auto.Lock()
 	defer c.auto.Unlock()
 	c.mu.Lock()
-	for !c.value.Checking && c.at.Before(requested) {
+	for {
+		e = c.entry(lang)
+		if c.anyChecking() || !e.at.Before(requested) {
+			break
+		}
 		generation := c.generation
 		c.mu.Unlock()
-		v := s.opts.Health(r.Context(), s.SessionReader(), nil)
+		v := s.opts.Health(i18n.With(r.Context(), lang), s.SessionReader(), nil)
 		if r.Context().Err() != nil {
 			return
 		}
 		c.mu.Lock()
 		if generation == c.generation {
-			s.publishOverview(v)
+			s.publishOverview(v, lang)
 		}
 	}
-	value := c.value
+	value := e.value
 	c.mu.Unlock()
 	writeJSON(w, http.StatusOK, value)
 }
@@ -110,32 +153,32 @@ func (s *Server) handleOverviewCheck(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if s.opts.Health == nil {
-		writeError(w, http.StatusServiceUnavailable, "链路检测不可用")
+		writeErr(w, r, http.StatusServiceUnavailable, "链路检测不可用", "Connection checks are unavailable")
 		return
 	}
 	c := &s.overview
 	c.mu.Lock()
-	if c.value.Checking {
+	if c.anyChecking() {
 		c.mu.Unlock()
-		writeError(w, http.StatusConflict, "正在测试连接")
+		writeErr(w, r, http.StatusConflict, "正在测试连接", "A connection test is already running")
 		return
 	}
 	c.generation++
-	s.publishOverview(health.Overview{Checking: true, SetupDone: s.opts.Store.Get().SetupDone()})
+	s.publishOverview(health.Overview{Checking: true, SetupDone: s.opts.Store.Get().SetupDone()}, i18n.From(r.Context()))
 	c.mu.Unlock()
-	s.startOp(w, "check", "测试连接", 2*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
+	s.startOp(w, r, "check", "测试连接", "Test connection", 2*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
 		var failures []string
 		var v health.Overview
+		lang := i18n.From(ctx)
 		// 在操作结束通知前发布结果，异常退出时也要解除检测状态。
 		defer func() {
 			c.mu.Lock()
+			defer c.mu.Unlock()
 			if v.CheckedAt.IsZero() {
-				c.value = health.Overview{}
-				c.at = time.Time{}
-			} else {
-				s.publishOverview(v)
+				c.entry(lang).value, c.entry(lang).at = health.Overview{}, time.Time{}
+				return
 			}
-			c.mu.Unlock()
+			s.publishOverview(v, lang)
 		}()
 		v = s.opts.Health(ctx, s.opts.Sessions, func(partial health.Overview, item health.Item) {
 			switch item.State {
@@ -149,12 +192,12 @@ func (s *Server) handleOverviewCheck(w http.ResponseWriter, r *http.Request) {
 			}
 			partial.Checking = true
 			c.mu.Lock()
-			s.publishOverview(partial)
+			s.publishOverview(partial, lang)
 			c.mu.Unlock()
 		})
 		if len(failures) > 0 {
 			op.SetResult(v)
-			return nil, fmt.Errorf("连接检测未通过：%s", strings.Join(failures, "、"))
+			return nil, fmt.Errorf("%s%s", lang.T("连接检测未通过：", "The connection test failed: "), lang.Join(failures))
 		}
 		return v, nil
 	})
@@ -164,23 +207,23 @@ func (s *Server) handleOverviewCheck(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDaemon(restart bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.opts.Daemon == nil {
-			writeError(w, http.StatusServiceUnavailable, "找不到内置的 Mutagen，请重新安装 bothside")
+			writeErr(w, r, http.StatusServiceUnavailable, "找不到内置的 Mutagen，请重新安装 bothside", "Mutagen is missing. Reinstall bothside.")
 			return
 		}
-		title := "启动同步服务"
+		title, titleEn := "启动同步服务", "Start sync service"
 		if restart {
-			title = "用内置版本重启同步服务"
+			title, titleEn = "用内置版本重启同步服务", "Restart sync service with bundled Mutagen"
 		}
-		s.startOp(w, "daemon", title, 2*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
+		s.startOp(w, r, "daemon", title, titleEn, 2*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
 			if restart {
-				op.Step("停止正在运行的同步服务")
+				op.Step(i18n.T(ctx, "停止正在运行的同步服务", "Stopping the sync service"))
 				if err := s.opts.Daemon.DaemonStop(ctx); err != nil {
-					return nil, fmt.Errorf("停止正在运行的同步服务失败：%w", err)
+					return nil, fmt.Errorf(i18n.T(ctx, "停止正在运行的同步服务失败：%w", "Could not stop the sync service: %w"), err)
 				}
 			}
-			op.Step("启动 bothside 内置的同步服务")
+			op.Step(i18n.T(ctx, "启动 bothside 内置的同步服务", "Starting the bundled version of Mutagen"))
 			if err := s.opts.Daemon.DaemonStart(ctx); err != nil {
-				return nil, fmt.Errorf("启动同步服务失败：%w", err)
+				return nil, fmt.Errorf(i18n.T(ctx, "启动同步服务失败：%w", "Could not start the sync service: %w"), err)
 			}
 			s.overview.invalidate()
 			s.opts.Logger.Info("同步服务已启动", "重启", restart)

@@ -81,6 +81,14 @@ export function connectLive() {
   }
 }
 
+// reconnectLive 按页面当前的语言重新订阅：订阅建立时后台读取语言 Cookie。
+export function reconnectLive() {
+  if (!source) return
+  source.close()
+  source = null
+  connectLive()
+}
+
 export function disconnectLive() {
   window.clearTimeout(retryTimer)
   window.clearInterval(fallbackTimer)

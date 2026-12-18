@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/remote"
 	"bothside/internal/sshconf"
@@ -67,7 +68,7 @@ func (s *Server) hostCatalog(w http.ResponseWriter, r *http.Request) {
 		var st tailscale.Status
 		st, err = tailscale.ReadStatus(ctx)
 		if err == nil && st.BackendState != "Running" {
-			err = errors.New("请先在本机登录 Tailscale")
+			err = errors.New(i18n.T(r.Context(), "请先在本机登录 Tailscale", "Sign in to Tailscale on this computer first"))
 		}
 		for _, p := range st.Peer {
 			osName := "linux"
@@ -87,7 +88,7 @@ func (s *Server) hostCatalog(w http.ResponseWriter, r *http.Request) {
 	case "docker":
 		list, err = remote.DockerHosts(ctx)
 	default:
-		writeError(w, 400, "不支持的连接方式")
+		writeErr(w, r, 400, "不支持的连接方式", "Unsupported connection method")
 		return
 	}
 	if err != nil {
@@ -112,14 +113,14 @@ func (s *Server) hostCatalog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) connectTailnet(w http.ResponseWriter, r *http.Request) {
-	s.startOp(w, "settings", "连接 Tailscale", 3*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
-		op.Step("读取本机 Tailscale 状态")
+	s.startOp(w, r, "settings", "连接 Tailscale", "Connect to Tailscale", 3*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
+		op.Step(i18n.T(ctx, "读取本机 Tailscale 状态", "Checking Tailscale on this PC"))
 		st, err := tailscale.ReadStatus(ctx)
 		if err != nil {
 			return nil, err
 		}
 		if st.BackendState != "Running" || st.Self.IPv4() == "" {
-			op.Step("连接 Tailscale")
+			op.Step(i18n.T(ctx, "连接 Tailscale", "Connecting to Tailscale"))
 			if err := tailscale.Connect(ctx, s.opts.OpenLogin); err != nil {
 				return nil, err
 			}
@@ -128,7 +129,7 @@ func (s *Server) connectTailnet(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 			if st.BackendState != "Running" || st.Self.IPv4() == "" {
-				return nil, errors.New("Tailscale 尚未连接，请检查本机客户端")
+				return nil, errors.New(i18n.T(ctx, "Tailscale 尚未连接，请检查本机客户端", "Tailscale is disconnected. Open Tailscale on this PC and sign in."))
 			}
 		}
 		s.hub.publish("settingsChanged", true)

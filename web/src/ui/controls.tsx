@@ -8,6 +8,9 @@ import { faLinux } from '@fortawesome/free-brands-svg-icons/faLinux'
 import { faDocker } from '@fortawesome/free-brands-svg-icons/faDocker'
 import { faApple } from '@fortawesome/free-brands-svg-icons/faApple'
 import type { Side } from '../api'
+import { tr, useT } from '../i18n'
+import { common } from '../i18n/common'
+import { syncs } from '../i18n/syncs'
 
 export function Platform({ side, size = 16 }: { side: Side; size?: number }) {
   if (side === 'ssh') return <Terminal className="platform" size={size} aria-hidden />
@@ -187,12 +190,12 @@ export async function copyText(value: string) {
     const ok = document.execCommand('copy')
     el.remove()
     if (previous instanceof HTMLElement) previous.focus({ preventScroll: true })
-    if (!ok) throw Error('复制失败，请手动选择内容')
+    if (!ok) throw Error(tr(syncs, 'copyFailed'))
   }
 }
 export function Copy({
   value,
-  label = '复制',
+  label,
   children,
   className = '',
 }: {
@@ -201,19 +204,21 @@ export function Copy({
   children?: ReactNode
   className?: string
 }) {
+  const t = useT()
+  const text = label ?? t(common, 'copy')
   const [state, setState] = useState<'idle' | 'done' | 'failed'>('idle')
   useEffect(() => {
     if (state === 'idle') return
-    const t = window.setTimeout(() => setState('idle'), 1700)
-    return () => clearTimeout(t)
+    const timer = window.setTimeout(() => setState('idle'), 1700)
+    return () => clearTimeout(timer)
   }, [state])
-  const title = state === 'done' ? '已复制' : state === 'failed' ? '请手动复制' : label
+  const title = state === 'done' ? t(common, 'copied') : state === 'failed' ? t(syncs, 'copyManually') : text
   return (
     <button
       type="button"
       className={`copy ${children ? '' : 'icon-btn'} ${className}`}
       title={title}
-      aria-label={children ? value + '，' + title : title}
+      aria-label={children ? t(syncs, 'copyValue', { value, title }) : title}
       data-copy={state}
       onClick={async (e) => {
         e.stopPropagation()
@@ -289,6 +294,7 @@ export function Dialog({
   flow,
   direction = 1,
 }: DialogProps) {
+  const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
   const baseId = useId()
   const titleId = baseId + '-' + (flow || 'main')
@@ -340,7 +346,7 @@ export function Dialog({
           {title}
         </h2>
         {actions}
-        <IconButton label={onBack ? '返回' : '关闭'} icon={X} onClick={leave} disabled={locked} />
+        <IconButton label={t(common, onBack ? 'back' : 'close')} icon={X} onClick={leave} disabled={locked} />
       </div>
       {children}
     </>

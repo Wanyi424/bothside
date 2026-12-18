@@ -7,6 +7,7 @@ import (
 
 	"bothside/internal/app"
 	"bothside/internal/elevated"
+	"bothside/internal/i18n"
 	"bothside/internal/install"
 	"bothside/web"
 )
@@ -15,9 +16,10 @@ import (
 var version = "dev"
 
 func main() {
-	background := flag.Bool("background", false, "开机自启时使用：启动后不打开浏览器")
-	elevatedTask := flag.String("elevated-task", "", "（内部使用）以管理员身份执行任务文件")
-	uninstall := flag.Bool("uninstall", false, "卸载 bothside")
+	lang := i18n.System()
+	background := flag.Bool("background", false, lang.T("开机自启时使用：启动后不打开浏览器", "Start without opening the browser"))
+	elevatedTask := flag.String("elevated-task", "", lang.T("（内部使用）以管理员身份执行任务文件", "Run a task file as administrator (internal use)"))
+	uninstall := flag.Bool("uninstall", false, lang.T("卸载 bothside", "Uninstall bothside"))
 	flag.Parse()
 
 	var err error

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
+	"bothside/internal/i18n"
 	"bothside/internal/proc"
 )
 
@@ -33,7 +34,7 @@ func RunPowerShell(ctx context.Context, script string) (string, error) {
 	cmd := proc.Command(ctx, PowerShell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-EncodedCommand", encodePS(full))
 	// 命令行上是编码后的脚本，记录时换成脚本原文。
-	cmd.Display = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <下面的脚本>"
+	cmd.Display = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + i18n.T(ctx, "<下面的脚本>", "<script below>")
 	cmd.Script = strings.TrimSpace(script)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -42,7 +43,7 @@ func RunPowerShell(ctx context.Context, script string) (string, error) {
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
 		}
-		return stdout.String(), fmt.Errorf("%w：%s", err, msg)
+		return stdout.String(), fmt.Errorf(i18n.T(ctx, "%w：%s", "%w: %s"), err, msg)
 	}
 	return stdout.String(), nil
 }

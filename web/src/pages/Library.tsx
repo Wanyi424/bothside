@@ -20,6 +20,8 @@ import { deviceName, oneWay, hostFor } from '../endpoints'
 import { IconButton, Menu, Button, Platform } from '../ui/controls'
 import { progress } from '../transfers'
 import { useData } from '../panel'
+import { useT } from '../i18n'
+import { activity } from '../i18n/activity'
 import { glide } from './art'
 import { categories, Cover, useMarks } from './Marks'
 
@@ -32,6 +34,7 @@ type Props = {
 }
 
 function Status({ v, scope }: { v: SessionView; scope: string }) {
+  const t = useT()
   const { settings, shares } = useData()
   const multi =
     !scope && shares.some((t) => t.alpha.deviceId !== v.alpha.deviceId || t.beta.deviceId !== v.beta.deviceId)
@@ -60,8 +63,8 @@ function Status({ v, scope }: { v: SessionView; scope: string }) {
         <TriangleAlert size={15} />
       )}
       <span>
-        {status.kind === 'active' ? '同步中' : status.text}
-        {ratio !== null && <b className="share-pct">{ratio.percent}%</b>}
+        {status.kind === 'active' ? t(activity, 'syncing') : status.text}
+        {ratio !== null && <b className="share-pct"> {ratio.percent}%</b>}
       </span>
       {(multi || !v.managed) && (
         <span className="sleeve-target" title={device}>
@@ -74,6 +77,7 @@ function Status({ v, scope }: { v: SessionView; scope: string }) {
 }
 
 export function Library({ shares, selected, select, add, scope }: Props) {
+  const t = useT()
   const { kind } = useMarks()
   const { settings, overview } = useData()
   const scoped=hostFor(settings?.devices??[],scope)
@@ -97,11 +101,11 @@ export function Library({ shares, selected, select, add, scope }: Props) {
     setFilter('all')
   }
   const filters = [
-    { id: 'all', name: '全部状态', icon: Layers, check: () => true },
-    { id: 'problems', name: '待处理', icon: CircleAlert, check: needsAttention },
-    { id: 'sync', name: '同步中', icon: RefreshCw, check: (v: SessionView) => v.state === 'syncing' },
-    { id: 'done', name: '已同步', icon: Check, check: (v: SessionView) => v.state === 'synced' },
-    { id: 'paused', name: '已暂停', icon: Pause, check: (v: SessionView) => v.paused },
+    { id: 'all', name: t(activity, 'allStates'), icon: Layers, check: () => true },
+    { id: 'problems', name: t(activity, 'needsAttention'), icon: CircleAlert, check: needsAttention },
+    { id: 'sync', name: t(activity, 'syncing'), icon: RefreshCw, check: (v: SessionView) => v.state === 'syncing' },
+    { id: 'done', name: t(activity, 'synced'), icon: Check, check: (v: SessionView) => v.state === 'synced' },
+    { id: 'paused', name: t(activity, 'paused'), icon: Pause, check: (v: SessionView) => v.paused },
   ]
   const activeFilter = filters.find((f) => f.id === filter) ?? filters[0]
   const results = shares.filter(
@@ -192,7 +196,7 @@ export function Library({ shares, selected, select, add, scope }: Props) {
   })
   const rows = results.map((v) => (selectedKey === shareKey(v) ? 'var(--tall)' : 'var(--short)')).join(' ')
   return (
-    <section className="library" aria-label="同步任务">
+    <section className="library" aria-label={t(activity, 'syncs')}>
       <div className="shelf-head">
         <AnimatePresence mode="popLayout" initial={false}>
           {search ? (
@@ -208,8 +212,8 @@ export function Library({ shares, selected, select, add, scope }: Props) {
               <input
                 ref={field}
                 value={query}
-                aria-label="搜索同步任务"
-                placeholder="搜索名称、设备或路径"
+                aria-label={t(activity, 'searchSyncs')}
+                placeholder={t(activity, 'searchSyncsPlaceholder')}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') reset()
@@ -219,7 +223,7 @@ export function Library({ shares, selected, select, add, scope }: Props) {
                   }
                 }}
               />
-              <IconButton icon={X} size={15} label="关闭搜索" onClick={reset} />
+              <IconButton icon={X} size={15} label={t(activity, 'closeSearch')} onClick={reset} />
             </motion.div>
           ) : (
             <motion.div
@@ -230,14 +234,23 @@ export function Library({ shares, selected, select, add, scope }: Props) {
               exit={{ opacity: 0, x: 10 }}
               transition={glide}
             >
-              <h1 className="ellipsis">{activeFilter.id === 'all' ? '同步任务' : activeFilter.name}</h1>
+              <h1 className="ellipsis">
+                <span>{activeFilter.id === 'all' ? t(activity, 'syncs') : activeFilter.name}</span>
+                <span className="short-heading">
+                  {activeFilter.id === 'all'
+                    ? t(activity, 'compactSyncs')
+                    : activeFilter.id === 'problems'
+                      ? t(activity, 'issues')
+                      : activeFilter.name}
+                </span>
+              </h1>
               <span>{results.length}</span>
-              <IconButton label="搜索任务 (/)" icon={Search} onClick={show} />
+              <IconButton label={t(activity, 'searchSyncsKey')} icon={Search} onClick={show} />
             </motion.div>
           )}
         </AnimatePresence>
         <Menu
-          label="筛选任务"
+          label={t(activity, 'filterSyncs')}
           popupClass="task-filter"
           icon={ListFilter}
           active={activeFilter.id !== 'all'}
@@ -257,12 +270,18 @@ export function Library({ shares, selected, select, add, scope }: Props) {
           className="new-folder"
           type="button"
           onClick={add}
-          title={scoped?.external?'请先在管理连接中添加此设备':disconnected ? '设备离线，恢复连接后即可新建同步' : '新建同步'}
-          aria-label="新建同步"
+          title={
+            scoped?.external
+              ? t(activity, 'addDeviceFirst')
+              : disconnected
+                ? t(activity, 'deviceOffline')
+                : t(activity, 'newSync')
+          }
+          aria-label={t(activity, 'newSync')}
           disabled={scoped?.external||disconnected||overview?.syncService.state!=='ok'}
         >
           <Plus size={19} />
-          <span>新建同步</span>
+          <span>{t(activity, 'newSync')}</span>
         </button>
       </div>
       <div
@@ -311,9 +330,9 @@ export function Library({ shares, selected, select, add, scope }: Props) {
         })}
         {!results.length && (
           <div className="no-shares">
-            <p>没有匹配的任务</p>
+            <p>{t(activity, 'noMatchingSyncs')}</p>
             <Button small onClick={reset}>
-              查看全部
+              {t(activity, 'viewAll')}
             </Button>
           </div>
         )}

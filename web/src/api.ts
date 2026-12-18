@@ -1,4 +1,6 @@
 // 与 bothside 后台通信的接口。接口说明见 docs/design.md 第 16.7 节和 docs/ui-redesign.md 第 8 节。
+import { tr } from './i18n'
+import { common } from './i18n/common'
 
 export type RemoteAccess = {
   // disabled：没设密码，未开启；waiting：等待 Tailscale 连接；listening：已开启；error：开启失败
@@ -276,7 +278,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   try {
     res = await fetch(path, init)
   } catch {
-    throw new ApiError(0, '无法连接 bothside，请确认它正在运行', {})
+    throw new ApiError(0, tr(common, 'cannotConnect'), {})
   }
   const data = await res.json().catch(() => ({}))
   // 登录接口返回 401 只表示密码错误，不算登录失效。
@@ -284,7 +286,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
     window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
   }
   if (!res.ok) {
-    throw new ApiError(res.status, data.error ?? `请求失败（${res.status}）`, data)
+    throw new ApiError(res.status, data.error ?? tr(common, 'requestFailed', { status: res.status }), data)
   }
   return data as T
 }

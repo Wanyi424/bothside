@@ -21,6 +21,7 @@ import (
 
 	"bothside/internal/config"
 	"bothside/internal/health"
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/remote"
 	"bothside/internal/shares"
@@ -105,10 +106,18 @@ func New(opts Options) *Server {
 	s.publishOps()
 	if opts.Wizard != nil {
 		opts.Wizard.Ops = opts.Ops
-		opts.Wizard.OnChange = func(st wizard.State) { s.hub.publish("wizard", st) }
-		s.hub.publish("wizard", opts.Wizard.State())
+		opts.Wizard.OnChange = func(wizard.State) { s.publishWizard() }
+		s.publishWizard()
 	}
 	return s
+}
+
+// publishWizard 按每种语言的页面分别生成向导状态。
+func (s *Server) publishWizard() {
+	if s.opts.Wizard == nil {
+		return
+	}
+	s.hub.publishFunc("wizard", func(lang i18n.Lang) any { return s.opts.Wizard.State(lang) })
 }
 
 // StartLocal 在 127.0.0.1 上开始提供服务。端口被占用时返回错误。
@@ -252,7 +261,7 @@ func (s *Server) handler(remote bool) http.Handler {
 	s.routeDevices(mux)
 	s.routeOps(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "接口不存在")
+		writeErr(w, r, http.StatusNotFound, "接口不存在", "This API endpoint does not exist")
 	})
 	mux.Handle("/", s.staticHandler())
 	return s.guard(remote, mux)
@@ -271,6 +280,7 @@ func (s *Server) staticHandler() http.Handler {
 
 func missingPage() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "页面文件没有编译进程序，请用 scripts/build.sh 重新构建。", http.StatusInternalServerError)
+		http.Error(w, i18n.T(r.Context(), "页面文件没有编译进程序，请用 scripts/build.sh 重新构建。",
+			"The web interface is missing. Rebuild bothside with scripts/build.sh."), http.StatusInternalServerError)
 	})
 }

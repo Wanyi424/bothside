@@ -2,6 +2,7 @@ package server
 
 import (
 	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"context"
 	"net/http"
@@ -16,14 +17,14 @@ func (s *Server) handlePanelAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Enabled == nil {
-		writeError(w, 400, "请选择是否允许远程访问")
+		writeErr(w, r, 400, "请选择是否允许远程访问", "Choose whether to allow remote access")
 		return
 	}
 	if *req.Enabled && s.opts.Store.Get().Panel.PasswordHash == "" {
-		writeError(w, 400, "请先设置访问密码")
+		writeErr(w, r, 400, "请先设置访问密码", "Set an access password first")
 		return
 	}
-	if err := s.opts.Store.Update(func(c *config.Config) { c.Panel.RemoteDisabled = !*req.Enabled }); err != nil {
+	if err := s.opts.Store.UpdateWithLang(i18n.From(r.Context()), func(c *config.Config) { c.Panel.RemoteDisabled = !*req.Enabled }); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
@@ -41,7 +42,7 @@ func (s *Server) handleBackground(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if err := s.opts.Store.Update(func(c *config.Config) {
+	if err := s.opts.Store.UpdateWithLang(i18n.From(r.Context()), func(c *config.Config) {
 		if req.Keep != nil {
 			c.StopOnExit = !*req.Keep
 		}
@@ -56,17 +57,17 @@ func (s *Server) handleBackground(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) handleDaemonStop(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Daemon == nil {
-		writeError(w, 503, "找不到 Mutagen")
+		writeErr(w, r, 503, "找不到 Mutagen", "Mutagen could not be found")
 		return
 	}
-	s.startOp(w, "daemon", "停止同步服务", 2*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
-		op.Step("停止 Mutagen，保留会话和文件")
+	s.startOp(w, r, "daemon", "停止同步服务", "Stop sync service", 2*time.Minute, func(ctx context.Context, op *ops.Op) (any, error) {
+		op.Step(i18n.T(ctx, "停止 Mutagen，保留会话和文件", "Stopping Mutagen without removing sessions or files"))
 		return nil, s.opts.Daemon.DaemonStop(ctx)
 	})
 }
 func (s *Server) handleExit(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Quit == nil {
-		writeError(w, 503, "请从托盘菜单退出")
+		writeErr(w, r, 503, "请从托盘菜单退出", "Quit bothside from the system tray.")
 		return
 	}
 	writeOK(w)

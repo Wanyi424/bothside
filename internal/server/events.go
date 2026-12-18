@@ -3,10 +3,11 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"sync"
 	"time"
+
+	"bothside/internal/i18n"
 )
 
 // 页面通过 Server-Sent Events（浏览器自带的 EventSource）实时接收两类推送：
@@ -15,22 +16,26 @@ import (
 
 // hub 保存新页面需要的初始内容，并通知正在连接的页面。只推送"最新状态"，
 // 页面来不及接收的中间状态直接被新状态取代，发布方永远不会被慢的页面卡住。
+//
+// 内容随页面语言变化的推送（比如同步状态里的说明文字）用 publishFunc 发布：
+// 同一种语言的页面共用一份 JSON。
 type hub struct {
 	mu     sync.Mutex
-	latest map[string][]byte
+	latest map[string]map[i18n.Lang][]byte // 每类推送的最新内容，按语言分开
 	subs   map[*subscriber]struct{}
 }
 
 type subscriber struct {
+	lang    i18n.Lang
 	notify  chan struct{}
 	pending map[string][]byte // 各页面共享同一份 JSON，只保留每类还没发出的最新内容
 }
 
 func newHub() *hub {
-	return &hub{latest: map[string][]byte{}, subs: map[*subscriber]struct{}{}}
+	return &hub{latest: map[string]map[i18n.Lang][]byte{}, subs: map[*subscriber]struct{}{}}
 }
 
-// publish 更新某类推送的最新内容。
+// publish 更新某类推送的最新内容，内容不随语言变化。
 func (h *hub) publish(kind string, v any) {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -38,12 +43,39 @@ func (h *hub) publish(kind string, v any) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	// 页面在首次加载和重连时主动读取这两项，发送后无需继续保存相应的 JSON。
+	h.deliver(kind, map[i18n.Lang][]byte{i18n.Zh: data, i18n.En: data})
+}
+
+// publishFunc 更新某类推送，内容由 render 按页面语言生成。
+func (h *hub) publishFunc(kind string, render func(i18n.Lang) any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	langs := map[i18n.Lang]bool{}
+	for s := range h.subs {
+		langs[s.lang] = true
+	}
+	// 向导状态会重放给后来打开的页面，切换语言时也要拿到最新的步骤。
+	if kind == "wizard" {
+		langs[i18n.Zh], langs[i18n.En] = true, true
+	}
+	data := make(map[i18n.Lang][]byte, len(langs))
+	for lang := range langs {
+		b, err := json.Marshal(render(lang))
+		if err != nil {
+			return
+		}
+		data[lang] = b
+	}
+	h.deliver(kind, data)
+}
+
+// 调用时持有锁。页面在首次加载和重连时会主动获取会话、概览和设置。
+func (h *hub) deliver(kind string, data map[i18n.Lang][]byte) {
 	if kind != "sessionState" && kind != "overview" && kind != "settingsChanged" {
 		h.latest[kind] = data
 	}
 	for s := range h.subs {
-		s.pending[kind] = data
+		s.pending[kind] = data[s.lang]
 		select {
 		case s.notify <- struct{}{}:
 		default:
@@ -51,11 +83,21 @@ func (h *hub) publish(kind string, v any) {
 	}
 }
 
-// subscribe 开始接收推送；已有的最新内容会先全部发一次。
-func (h *hub) subscribe() *subscriber {
+// subscribe 开始接收推送，说明文字用 lang；已有的最新内容会先全部发一次。
+func (h *hub) subscribe(langs ...i18n.Lang) *subscriber {
+	lang := i18n.Zh
+	if len(langs) > 0 {
+		lang = langs[0]
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := &subscriber{notify: make(chan struct{}, 1), pending: maps.Clone(h.latest)}
+	pending := map[string][]byte{}
+	for kind, byLang := range h.latest {
+		if data, ok := byLang[lang]; ok {
+			pending[kind] = data
+		}
+	}
+	s := &subscriber{lang: lang, notify: make(chan struct{}, 1), pending: pending}
 	s.notify <- struct{}{}
 	h.subs[s] = struct{}{}
 	return s
@@ -122,7 +164,7 @@ func (s *sseWriter) ping() error {
 const ssePing = 20 * time.Second
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	sub := s.hub.subscribe()
+	sub := s.hub.subscribe(i18n.From(r.Context()))
 	defer s.hub.unsubscribe(sub)
 	unwatch := s.watchSessions()
 	defer unwatch()

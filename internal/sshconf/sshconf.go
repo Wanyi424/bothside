@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"bothside/internal/i18n"
 )
 
 // Host 是 SSH 配置文件里的一个 Host 段。
@@ -120,12 +122,16 @@ func HasAlias(hosts []Host, alias string) bool {
 var aliasPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // CheckAlias 检查别名是否合法：字母或数字开头，只含字母、数字、点、下划线和短横线。
-func CheckAlias(alias string) error {
+func CheckAlias(alias string) error { return CheckAliasIn(alias, i18n.Zh) }
+
+// CheckAliasIn 按向导的界面语言返回别名校验提示。
+func CheckAliasIn(alias string, lang i18n.Lang) error {
 	if alias == "" {
-		return errors.New("请填写别名")
+		return errors.New(lang.T("请填写别名", "Enter an SSH alias."))
 	}
 	if !aliasPattern.MatchString(alias) {
-		return errors.New("别名只能使用英文字母、数字、点、下划线和短横线，并以字母或数字开头")
+		return errors.New(lang.T("别名只能使用英文字母、数字、点、下划线和短横线，并以字母或数字开头",
+			"Start the alias with a letter or number. Use only A–Z, a–z, 0–9, periods, underscores, and hyphens."))
 	}
 	return nil
 }

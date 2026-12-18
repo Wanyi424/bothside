@@ -7,6 +7,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"bothside/internal/i18n"
 )
 
 func listenError(code syscall.Errno) error {
@@ -27,7 +29,7 @@ func TestPortErrorMessage(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			msg := portErrorMessage("127.0.0.1:27820", 27820, tc.err, cfg, logFile)
+			msg := portErrorMessage("127.0.0.1:27820", 27820, tc.err, cfg, logFile, i18n.Zh)
 			common := []string{"127.0.0.1:27820", "netstat -ano | findstr :27820", "excludedportrange", cfg, logFile, "port: 27821"}
 			for _, s := range append(common, tc.want...) {
 				if !strings.Contains(msg, s) {
@@ -35,5 +37,23 @@ func TestPortErrorMessage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPortErrorMessageEnglish(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{listenError(wsaeaddrinuse), "This port is in use"},
+		{listenError(wsaeacces), "Windows denied access"},
+		{errors.New("unexpected error"), "The cause is unknown"},
+	} {
+		msg := portErrorMessage("127.0.0.1:65535", 65535, tc.err, "config.yaml", "bothside.log", i18n.En)
+		for _, part := range []string{tc.want, "127.0.0.1:65535", "netstat -ano | findstr :65535", "excludedportrange", "config.yaml", "port: 65534", "bothside.log", "Ctrl+C"} {
+			if !strings.Contains(msg, part) {
+				t.Errorf("missing %q in %q", part, msg)
+			}
+		}
 	}
 }

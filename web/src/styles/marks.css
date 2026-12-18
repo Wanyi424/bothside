@@ -17,7 +17,6 @@
 .sleeve-status .share-pct {
   font-weight: 630;
   font-variant-numeric: tabular-nums;
-  margin-left: 2px;
   letter-spacing: -0.01em;
 }
 .print-stage {
@@ -303,9 +302,6 @@
   .sleeve-status {
     gap: 5px;
     font-size: 12px;
-  }
-  .sleeve-status .share-pct {
-    margin-left: 0;
   }
   .sleeve-status .dancing-bars {
     width: 14px;

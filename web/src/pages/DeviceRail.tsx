@@ -6,6 +6,8 @@ import type { Device } from '../api'
 import { useData } from '../panel'
 import { goTo } from '../route'
 import { IconButton, Platform } from '../ui/controls'
+import { useT } from '../i18n'
+import { connections } from '../i18n/connections'
 import { spring } from './art'
 
 type Props = { current: string; switchDevice: (id: string) => void }
@@ -21,14 +23,25 @@ function SelectDevice({
   total: number
   select: () => void
 }) {
+  const t = useT()
   const id = device?.id || ''
   const self = device?.method === 'local'
-  const name = device ? (self ? '仅本机' : device.name) : '全部任务'
-  const fault = device && !device.online ? '离线' : device?.reverse === 'failed' ? '回连异常' : ''
-  const status = !device ? '所有设备' : self ? '本机目录' : fault || (device.unchecked ? '待检测' : '在线')
+  const name = device ? (self ? t(connections, 'thisPcOnly') : device.name) : t(connections, 'allTasks')
+  const fault =
+    device && !device.online
+      ? t(connections, 'offline')
+      : device?.reverse === 'failed'
+        ? t(connections, 'reverseError')
+        : ''
+  const status = !device
+    ? t(connections, 'everyDevices')
+    : self
+      ? t(connections, 'thisPcFolders')
+      : fault || (device.unchecked ? t(connections, 'notChecked') : t(connections, 'online'))
   const title = device
-    ? [...new Set([device.name, via[device.method], osName[device.os], status])].join(' · ')
-    : '全部设备'
+    ? [...new Set([device.name, via(device.method), osName[device.os], status])].join(' · ')
+    : t(connections, 'allDevices')
+  const taskCount = t(connections, 'taskCount', { n: total })
   return (
     <button
       type="button"
@@ -36,8 +49,8 @@ function SelectDevice({
       aria-pressed={current}
       data-scope={id}
       data-state={!device ? 'all' : self ? 'self' : fault ? 'error' : 'online'}
-      title={title + ' · ' + total + ' 个任务'}
-      aria-label={'切换到' + name + '，' + status + '，' + total + ' 个任务'}
+      title={title + ' · ' + taskCount}
+      aria-label={t(connections, 'switchTo', { name, status, n: total })}
       onClick={select}
     >
       {current && <motion.span className="host-active" transition={spring} layoutId="host-active" initial={false} />}
@@ -50,7 +63,8 @@ function SelectDevice({
           name
         ) : (
           <>
-            全部<span className="wide-only">任务</span>
+            {t(connections, 'all')}
+            <span className="wide-only">{t(connections, 'allRest')}</span>
           </>
         )}
       </b>
@@ -67,6 +81,7 @@ function SelectDevice({
 // 切换查看范围不会重写任何同步任务。详情、搜索和新建均跟随所选设备。
 export function DeviceRail({ current, switchDevice }: Props) {
   const { settings, shares } = useData()
+  const t = useT()
   const devices = settings?.devices || [local]
   const remotes = devices.filter((d) => d.method !== 'local')
   const choices: (Device | undefined)[] = remotes.length ? [undefined, ...remotes, local] : [local]
@@ -137,7 +152,7 @@ export function DeviceRail({ current, switchDevice }: Props) {
     reveal(buttons[to])
   }
   return (
-    <nav className="device-rail" aria-label="按设备查看任务" data-local={remotes.length === 0}>
+    <nav className="device-rail" aria-label={t(connections, 'browseByDevice')} data-local={remotes.length === 0}>
       <div
         className="scope-track"
         data-short={choices.length <= 4}
@@ -149,12 +164,12 @@ export function DeviceRail({ current, switchDevice }: Props) {
             disabled={!arrows.back}
             className="rail-nav rail-prev"
             icon={ChevronLeft}
-            label="向左查看更多设备"
+            label={t(connections, 'scrollLeft')}
             size={16}
             onClick={() => scroll(-1)}
           />
         )}
-        <div className="scope-list" ref={list} onKeyDown={shift} role="group" aria-label="按设备查看任务">
+        <div className="scope-list" ref={list} onKeyDown={shift} role="group" aria-label={t(connections, 'browseByDevice')}>
           {remotes.length === 0 ? (
             <button className="local-machine" onClick={() => goTo({ page: 'connection', id: 'local' })}>
               <Platform side="windows" size={17} />
@@ -178,7 +193,7 @@ export function DeviceRail({ current, switchDevice }: Props) {
             disabled={!arrows.next}
             className="rail-nav rail-next"
             icon={ChevronRight}
-            label="向右查看更多设备"
+            label={t(connections, 'scrollRight')}
             size={16}
             onClick={() => scroll(1)}
           />
@@ -187,14 +202,13 @@ export function DeviceRail({ current, switchDevice }: Props) {
       <button
         type="button"
         className="rail-manage"
-        title="管理连接"
-        aria-label="管理连接"
+        title={t(connections, 'manageConnections')}
+        aria-label={t(connections, 'manageConnections')}
         onClick={() => goTo({ page: 'connection', id: 'all' })}
       >
         <Cable size={17} />
-        <span>
-          <span className="long-action">管理</span>连接
-        </span>
+        <span className="long-action">{t(connections, 'manageConnections')}</span>
+        <span className="short-action">{t(connections, 'manageShort')}</span>
       </button>
     </nav>
   )

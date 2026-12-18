@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"bothside/internal/config"
+	"bothside/internal/i18n"
 	"bothside/internal/mutagen"
 	"bothside/internal/sessions"
 )
@@ -81,9 +83,26 @@ type sessionsResponse struct {
 	Summary  sessions.Summary `json:"summary"`
 }
 
-func (s *Server) sessionState(list []mutagen.Session) sessionsResponse {
-	views := sessions.Views(list, s.opts.Store.Get())
-	return sessionsResponse{Sessions: views, Summary: sessions.Summarize(views)}
+func (s *Server) sessionState(list []mutagen.Session, lang i18n.Lang) sessionsResponse {
+	views := sessions.ViewsIn(list, s.opts.Store.Get(), lang)
+	return sessionsResponse{Sessions: views, Summary: sessions.SummarizeIn(views, lang)}
+}
+
+// 服务停止时保留最后一份任务，说明文字按语言给出。
+func stoppedState(last []mutagen.Session, cfg config.Config, lang i18n.Lang) sessionsResponse {
+	views := sessions.ViewsIn(last, cfg, lang)
+	for i := range views {
+		v := &views[i]
+		v.Missing = false
+		v.State, v.StateText, v.StateHint = "disconnected",
+			lang.T("服务已停止", "Service stopped"),
+			lang.T("启动 Mutagen 后继续同步。", "Syncing will resume when Mutagen starts.")
+		v.RawStatus = "daemon-stopped"
+		v.Alpha.Connected, v.Beta.Connected = false, false
+		v.Alpha.Scanned, v.Beta.Scanned = false, false
+		v.Alpha.Staging, v.Beta.Staging = nil, nil
+	}
+	return sessionsResponse{Sessions: views, Summary: sessions.SummarizeIn(views, lang)}
 }
 
 type sessionMonitor interface {
@@ -137,7 +156,7 @@ func (s *Server) streamSessions(ctx context.Context, m sessionMonitor) {
 			}
 			c.list, c.err, c.at = list, nil, time.Now()
 			c.lastGood = list
-			s.hub.publish("sessionState", s.sessionState(list))
+			s.hub.publishFunc("sessionState", func(lang i18n.Lang) any { return s.sessionState(list, lang) })
 		})
 		// 浏览器连接可能仍在。旧监视进程退出时不能清除新进程的快照。
 		c.mu.Lock()
@@ -164,8 +183,10 @@ func (s *Server) InvalidateSessions() {
 }
 
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+	lang := i18n.From(r.Context())
 	if s.sessionCache == nil {
-		writeError(w, http.StatusServiceUnavailable, "找不到内置的 Mutagen，无法读取同步会话。请检查 bothside 安装文件夹里是否有 mutagen.exe。")
+		writeErr(w, r, http.StatusServiceUnavailable, "找不到内置的 Mutagen，无法读取同步会话。请检查 bothside 安装文件夹里是否有 mutagen.exe。",
+			"Mutagen is missing. Check that mutagen.exe is in the bothside installation folder.")
 		return
 	}
 	list, err := s.sessionCache.List(r.Context())
@@ -174,22 +195,12 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		s.sessionCache.mu.Lock()
 		last := s.sessionCache.lastGood
 		s.sessionCache.mu.Unlock()
-		views := sessions.Views(last, s.opts.Store.Get())
-		for i := range views {
-			v := &views[i]
-			v.Missing = false
-			v.State, v.StateText, v.StateHint = "disconnected", "服务已停止", "启动 Mutagen 后继续同步。"
-			v.RawStatus = "daemon-stopped"
-			v.Alpha.Connected, v.Beta.Connected = false, false
-			v.Alpha.Scanned, v.Beta.Scanned = false, false
-			v.Alpha.Staging, v.Beta.Staging = nil, nil
-		}
-		writeJSON(w, http.StatusOK, sessionsResponse{Sessions: views, Summary: sessions.Summarize(views)})
+		writeJSON(w, http.StatusOK, stoppedState(last, s.opts.Store.Get(), lang))
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "读取同步会话失败："+err.Error())
+		writeErr(w, r, http.StatusBadGateway, "读取同步会话失败："+err.Error(), "Could not read the sync sessions: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.sessionState(list))
+	writeJSON(w, http.StatusOK, s.sessionState(list, lang))
 }

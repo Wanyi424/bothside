@@ -1,5 +1,7 @@
 import type { Overview, SessionSide, SessionView } from './api'
 import { formatCount, formatSize } from './format'
+import { tr } from './i18n'
+import { statusText as m } from './i18n/status'
 
 export type StateKind = 'ok' | 'active' | 'pending' | 'paused' | 'warning' | 'error'
 export const conflictCount = (v: SessionView) => v.conflicts.length + v.excludedConflicts
@@ -7,45 +9,49 @@ export const problemCount = (v: SessionView) => v.problems.length + v.excludedPr
 
 // 强制把“设备能否互登”和“目录是否同步”分开。任一方向未检查时，不展示双向连通。
 export function connection(o: Overview | null) {
-  if (!o) return { kind: 'pending', text: '等待检测' } as const
-  if (o.checking) return { kind: 'active', text: '正在测试' } as const
+  if (!o) return { kind: 'pending', text: tr(m, 'waitingCheck') } as const
+  if (o.checking) return { kind: 'active', text: tr(m, 'testing') } as const
   if ([o.devices, o.windowsToMac, o.macToWindows].some((item) => item.state === 'unconfigured'))
-    return { kind: 'pending', text: '连接尚未配置' } as const
-  if (!o.devices.state || o.devices.state === 'skipped') return { kind: 'pending', text: '尚未检测' } as const
+    return { kind: 'pending', text: tr(m, 'unconfigured') } as const
+  if (!o.devices.state || o.devices.state === 'skipped') return { kind: 'pending', text: tr(m, 'notChecked') } as const
   const up = o.devices.state === 'ok'
   if (up && [o.windowsToMac, o.macToWindows].some((s) => s.state === 'skipped' || !s.state)) {
     const failed = [o.windowsToMac, o.macToWindows].find((s) => s.state === 'error')
-    return { kind: failed ? 'error' : 'pending', text: failed?.text || '双向连接尚未检测' } as const
+    return { kind: failed ? 'error' : 'pending', text: failed?.text || tr(m, 'bothUnchecked') } as const
   }
   const forward = up && o.windowsToMac.state === 'ok'
   const reverse = up && o.macToWindows.state === 'ok'
   const status = !up
-    ? ({ kind: 'error', text: o.devices.text || 'Mac 未连接' } as const)
+    ? ({ kind: 'error', text: o.devices.text || tr(m, 'macOffline') } as const)
     : forward && reverse
-      ? ({ kind: 'ok', text: '双向已连接' } as const)
+      ? ({ kind: 'ok', text: tr(m, 'bothConnected') } as const)
       : !forward && !reverse
-        ? ({ kind: 'error', text: '尚未连通' } as const)
-        : ({ kind: 'warning', text: !forward ? 'Windows 无法登录 Mac' : 'Mac 无法登录 Windows' } as const)
+        ? ({ kind: 'error', text: tr(m, 'notConnected') } as const)
+        : ({ kind: 'warning', text: tr(m, !forward ? 'forwardBroken' : 'reverseBroken') } as const)
   return status
 }
 
 export function shareStatus(v: SessionView): { kind: StateKind; text: string } {
   if (v.rawStatus === 'daemon-stopped') return { kind: 'pending', text: v.stateText }
-  if (v.missing) return { kind: 'error', text: '会话缺失' }
-  if (v.paused) return { kind: 'paused', text: '已暂停' }
-  if (v.state === 'halted') return { kind: 'error', text: '同步中断' }
-  if (conflictCount(v)) return { kind: 'warning', text: conflictCount(v) + ' 个冲突' }
-  if (problemCount(v)) return { kind: 'warning', text: problemCount(v) + ' 个异常' }
-  if (v.state === 'synced') return { kind: 'ok', text: '已同步' }
-  if (v.state === 'syncing') return { kind: 'active', text: '同步中' }
-  return { kind: 'pending', text: v.stateText || '等待连接' }
+  if (v.missing) return { kind: 'error', text: tr(m, 'sessionMissing') }
+  if (v.paused) return { kind: 'paused', text: tr(m, 'paused') }
+  if (v.state === 'halted') return { kind: 'error', text: tr(m, 'halted') }
+  if (conflictCount(v)) return { kind: 'warning', text: tr(m, 'conflicts', { n: conflictCount(v) }) }
+  if (problemCount(v)) return { kind: 'warning', text: tr(m, 'problems', { n: problemCount(v) }) }
+  if (v.state === 'synced') return { kind: 'ok', text: tr(m, 'synced') }
+  if (v.state === 'syncing') return { kind: 'active', text: tr(m, 'syncing') }
+  return { kind: 'pending', text: v.stateText || tr(m, 'waitingConnection') }
 }
 export function needsAttention(v: SessionView) {
   return ['warning', 'error', 'pending'].includes(shareStatus(v).kind) || !!conflictCount(v) || !!problemCount(v)
 }
 export function stats(s: SessionSide) {
-  if (!s.scanned) return s.connected ? '正在扫描' : '未连接'
-  return formatCount(s.files) + ' 个文件 · ' + formatSize(s.totalSize).replace(/\.0 /, ' ').replace(' ', '\u00a0')
+  if (!s.scanned) return s.connected ? tr(m, 'scanning') : tr(m, 'disconnected')
+  return tr(m, 'files', {
+    n: s.files,
+    count: formatCount(s.files),
+    size: formatSize(s.totalSize).replace(/\.0 /, ' ').replace(' ', '\u00a0'),
+  })
 }
 export function shortPath(path: string, user?: string) {
   const home = '/Users/' + user
@@ -53,14 +59,13 @@ export function shortPath(path: string, user?: string) {
 }
 export const shareKey = (v: SessionView) => v.id || 'missing:' + v.name
 export const shareIdentity = (v: SessionView) => (v.managed ? 'managed:' + v.name : shareKey(v))
+const shortModes: Record<string, keyof typeof m> = {
+  '': 'modeTwoWay',
+  'two-way-safe': 'modeTwoWay',
+  'two-way-resolved': 'modeTwoWayResolved',
+  'one-way-safe': 'modeOneWay',
+  'one-way-replica': 'modeOneWayMirror',
+}
 export const shortMode = (v: SessionView) =>
-  ({
-    '': '双向同步',
-    'two-way-safe': '双向同步',
-    'two-way-resolved': '双向 · 左侧优先',
-    'one-way-safe': '单向同步',
-    'one-way-replica': '单向镜像',
-    default: '双向同步',
-  })[v.mode] ??
-  (v.modeText || '双向同步')
-export const displayName = (v: SessionView) => v.name || '未命名'
+  v.mode in shortModes ? tr(m, shortModes[v.mode]) : v.modeText || tr(m, 'modeTwoWay')
+export const displayName = (v: SessionView) => v.name || tr(m, 'unnamed')

@@ -1,0 +1,32 @@
+import { define } from '../i18n'
+
+// 连接状态、同步状态等由数据换算出来的文字。
+export const statusText = define({
+  waitingCheck: ['等待检测', 'Waiting to check'],
+  testing: ['正在测试', 'Testing'],
+  unconfigured: ['连接尚未配置', 'Connection not set up'],
+  notChecked: ['尚未检测', 'Not checked'],
+  bothUnchecked: ['双向连接尚未检测', 'Neither connection has been tested'],
+  macOffline: ['Mac 未连接', 'Mac is not connected'],
+  bothConnected: ['双向已连接', 'Connected both ways'],
+  notConnected: ['尚未连通', 'Not connected yet'],
+  forwardBroken: ['Windows 无法登录 Mac', 'Cannot connect to the Mac from Windows'],
+  reverseBroken: ['Mac 无法登录 Windows', 'Cannot connect to Windows from the Mac'],
+  sessionMissing: ['会话缺失', 'Session missing'],
+  paused: ['已暂停', 'Paused'],
+  halted: ['同步中断', 'Sync halted'],
+  conflicts: ['{n} 个冲突', '{n} conflict | {n} conflicts'],
+  problems: ['{n} 个异常', '{n} issue | {n} issues'],
+  synced: ['已同步', 'Synced'],
+  syncing: ['同步中', 'Syncing'],
+  waitingConnection: ['等待连接', 'Waiting for a connection'],
+  scanning: ['正在扫描', 'Scanning'],
+  disconnected: ['未连接', 'Not connected'],
+  files: ['{count} 个文件 · {size}', '{count} file · {size} | {count} files · {size}'],
+  fileCount: ['{n} 个文件', '{n} file | {n} files'],
+  modeTwoWay: ['双向同步', 'Two-way sync'],
+  modeTwoWayResolved: ['双向 · 左侧优先', 'Two-way (prefer left)'],
+  modeOneWay: ['单向同步', 'One-way sync'],
+  modeOneWayMirror: ['单向镜像', 'One-way mirror'],
+  unnamed: ['未命名', 'Untitled'],
+})

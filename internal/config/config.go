@@ -13,6 +13,8 @@ import (
 	"slices"
 	"sync"
 
+	"bothside/internal/i18n"
+
 	"go.yaml.in/yaml/v3"
 )
 
@@ -25,15 +27,16 @@ const (
 
 // Config 是配置文件的完整内容。
 type Config struct {
-	Version     int      `yaml:"version"`
-	Panel       Panel    `yaml:"panel"`
-	Autostart   bool     `yaml:"autostart"`
-	Mac         Mac      `yaml:"mac"`
-	Windows     Windows  `yaml:"windows"`
-	Devices     []Device `yaml:"devices,omitempty"`
-	StopOnExit  bool     `yaml:"stop_on_exit,omitempty"`
-	WaitForSync bool     `yaml:"wait_for_sync,omitempty"`
-	Shares      []Share  `yaml:"shares"`
+	Version      int       `yaml:"version"`
+	Panel        Panel     `yaml:"panel"`
+	Autostart    bool      `yaml:"autostart"`
+	Mac          Mac       `yaml:"mac"`
+	Windows      Windows   `yaml:"windows"`
+	Devices      []Device  `yaml:"devices,omitempty"`
+	StopOnExit   bool      `yaml:"stop_on_exit,omitempty"`
+	WaitForSync  bool      `yaml:"wait_for_sync,omitempty"`
+	TrayLanguage i18n.Lang `yaml:"tray_language,omitempty"` // 空值表示跟随 Windows 显示语言
+	Shares       []Share   `yaml:"shares"`
 }
 
 // Panel 是控制面板的设置。
@@ -130,12 +133,12 @@ func Default() Config {
 	}
 }
 
-func (c Config) validate() error {
+func (c Config) validate(lang i18n.Lang) error {
 	if c.Version > CurrentVersion {
-		return fmt.Errorf("配置文件来自更新版本的 bothside（格式版本 %d），请升级 bothside", c.Version)
+		return fmt.Errorf("%s", lang.F("配置文件来自更新版本的 bothside（格式版本 %d），请升级 bothside", "The configuration file was written by a newer version of bothside (format version %d). Please upgrade bothside.", c.Version))
 	}
 	if c.Panel.Port < 1 || c.Panel.Port > 65535 {
-		return fmt.Errorf("控制面板端口 %d 无效，应在 1～65535 之间", c.Panel.Port)
+		return fmt.Errorf("%s", lang.F("控制面板端口 %d 无效，应在 1～65535 之间", "Control panel port %d is invalid. It must be between 1 and 65535.", c.Panel.Port))
 	}
 	return nil
 }
@@ -150,21 +153,26 @@ type Store struct {
 // Open 读取配置文件。文件不存在时返回默认配置，firstRun 为 true；
 // 此时不会立即创建文件，第一次修改设置时才写入。
 func Open(path string) (store *Store, firstRun bool, err error) {
+	return OpenWithLang(path, i18n.Zh)
+}
+
+// OpenWithLang 在读取或校验失败时按指定语言提供启动提示。
+func OpenWithLang(path string, lang i18n.Lang) (store *Store, firstRun bool, err error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &Store{path: path, cfg: Default()}, true, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("读取配置文件失败：%w", err)
+		return nil, false, fmt.Errorf(lang.T("读取配置文件失败：%w", "Could not read the configuration file: %w"), err)
 	}
 
 	// 先填好默认值，文件里没写的项就保持默认。
 	cfg := Default()
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil, false, fmt.Errorf("配置文件格式错误（%s）：%w", path, err)
+		return nil, false, fmt.Errorf(lang.T("配置文件格式错误（%s）：%w", "Could not parse the configuration file (%s): %w"), path, err)
 	}
-	if err := cfg.validate(); err != nil {
-		return nil, false, fmt.Errorf("配置文件有误（%s）：%w", path, err)
+	if err := cfg.validate(lang); err != nil {
+		return nil, false, fmt.Errorf(lang.T("配置文件有误（%s）：%w", "Invalid configuration (%s): %w"), path, err)
 	}
 	return &Store{path: path, cfg: cfg}, false, nil
 }
@@ -180,7 +188,17 @@ func (s *Store) Get() Config {
 }
 
 // Update 修改配置并写回文件。fn 修改的是一份副本，只有写入成功后才会生效。
+// 校验失败的提示是中文；页面上的请求请用 UpdateWithLang，以便按页面语言提示。
 func (s *Store) Update(fn func(*Config)) error {
+	return s.update(i18n.Zh, fn)
+}
+
+// UpdateWithLang 和 Update 一样，只是校验失败的提示按 lang 给出。
+func (s *Store) UpdateWithLang(lang i18n.Lang, fn func(*Config)) error {
+	return s.update(lang, fn)
+}
+
+func (s *Store) update(lang i18n.Lang, fn func(*Config)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -189,16 +207,16 @@ func (s *Store) Update(fn func(*Config)) error {
 	next.Devices = slices.Clone(next.Devices)
 	next.Shares = append([]Share(nil), s.cfg.Shares...)
 	fn(&next)
-	if err := next.validate(); err != nil {
+	if err := next.validate(lang); err != nil {
 		return err
 	}
 	if s.cfg.Version < CurrentVersion {
 		// 旧程序不能读取新格式。首次保存前保留一份原始配置，不覆盖已有备份。
 		if err := backupV1(s.path); err != nil {
-			return fmt.Errorf("备份旧版配置失败：%w", err)
+			return fmt.Errorf(lang.T("备份旧版配置失败：%w", "Could not back up the previous configuration: %w"), err)
 		}
 	}
-	if err := write(s.path, next); err != nil {
+	if err := write(s.path, next, lang); err != nil {
 		return err
 	}
 	s.cfg = next
@@ -222,20 +240,20 @@ func backupV1(path string) error {
 }
 
 // write 先写到临时文件再改名替换，避免写到一半出错时把原文件弄坏。
-func write(path string, cfg Config) error {
+func write(path string, cfg Config, lang i18n.Lang) error {
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
-		return fmt.Errorf("生成配置文件内容失败：%w", err)
+		return fmt.Errorf(lang.T("生成配置文件内容失败：%w", "Could not generate the configuration file contents: %w"), err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("创建配置文件夹失败：%w", err)
+		return fmt.Errorf(lang.T("创建配置文件夹失败：%w", "Could not create the configuration folder: %w"), err)
 	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("写入配置文件失败：%w", err)
+		return fmt.Errorf(lang.T("写入配置文件失败：%w", "Could not write the configuration file: %w"), err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("保存配置文件失败：%w", err)
+		return fmt.Errorf(lang.T("保存配置文件失败：%w", "Could not save the configuration file: %w"), err)
 	}
 	return nil
 }

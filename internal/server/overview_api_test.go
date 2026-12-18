@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"bothside/internal/health"
+	"bothside/internal/i18n"
 	"bothside/internal/ops"
 	"bothside/internal/sessions"
 )
@@ -117,18 +118,18 @@ func TestOverviewRefreshIntervals(t *testing.T) {
 	}
 	check := func(age time.Duration, want int) {
 		t.Helper()
-		s.overview.at = time.Now().Add(-age)
+		s.overview.entry(i18n.Zh).at = time.Now().Add(-age)
 		s.do(t, false, call{method: "GET", host: localHost, path: "/api/overview"})
 		if calls != want {
 			t.Fatalf("上次检测距今 %v，检测次数 %d，预期 %d", age, calls, want)
 		}
 	}
-	s.overview.value = v
+	s.overview.entry(i18n.Zh).value = v
 	check(time.Minute, 0)
 	check(2*time.Minute, 1)
-	s.overview.value.MacToWindows.State = "error"
+	s.overview.entry(i18n.Zh).value.MacToWindows.State = "error"
 	check(20*time.Second, 1)
 	check(30*time.Second, 2)
-	s.overview.value.Shares = &sessions.Summary{Disconnected: 1}
+	s.overview.entry(i18n.Zh).value.Shares = &sessions.Summary{Disconnected: 1}
 	check(30*time.Second, 3)
 }
