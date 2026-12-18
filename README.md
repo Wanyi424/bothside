@@ -10,16 +10,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.4.1/bothside-setup-0.4.1.exe"><strong>下载 v0.4.1 双机版</strong></a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
+  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.5.0/bothside-setup-0.5.0.exe"><strong>下载 v0.5.0（Windows x64）</strong></a> · <a href="https://github.com/Wanyi424/bothside/releases/tag/v0.5.0">版本说明</a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
 </p>
 
-**当前源码支持多设备同步。** Windows x64 是运行 bothside 的主机。可以同步本机的两个目录，也可以连接 Mac、Linux 主机或 Docker 容器。面板直接显示 Mutagen 的会话、进度、冲突和操作日志。
-
-上方的 v0.4.1 安装包是此前的 Windows 与 Mac 双机版。要体验本页介绍的功能，请使用当前源码[构建开发版](#参与开发)。
+**bothside 在 Windows 上运行，提供 Mutagen 的可视化控制面板。** 可以同步本机的两个目录，也可以连接 Mac、Linux 主机或 Docker 容器。面板直接显示同步任务、进度、冲突和操作日志。
 
 ## 快速开始
 
-1. 运行 bothside，打开本机面板 `http://127.0.0.1:27820/`。首次使用可直接新建同步。安装包内含 Mutagen。
+1. 运行 `bothside-setup-0.5.0.exe`。安装包内含 Mutagen，安装完成后会自动打开本机面板 `http://127.0.0.1:27820/`。首次使用可直接新建同步。
 2. 先建两个空目录，例如 `D:\Work\Ideas` 和 `E:\Mirror\Ideas`。点「新建同步」，两端都选择本机，分别选择目录或粘贴绝对路径。
 3. 核对任务名称、方向和忽略规则。代码项目可以忽略 `node_modules`、`dist` 等生成目录。点击「创建同步」。
 4. 在左侧目录新建 `hello.txt`，等右侧收到后修改一行。使用默认的安全双向模式时，改动会传回左侧。
@@ -62,6 +60,8 @@ Mac 在「系统设置 → 通用 → 共享」中开启[远程登录](https://s
 按 <kbd>/</kbd> 搜索任务，按 <kbd>↑</kbd> 或 <kbd>↓</kbd> 切换任务，按 <kbd>N</kbd> 新建同步。
 
 ## 从双机版升级
+
+等同步完成后，从 Windows 系统托盘退出旧版 bothside，再运行新版安装包。远程浏览器需要重新登录。安装包未做 Windows 代码签名，请从本仓库的 [GitHub Releases](https://github.com/Wanyi424/bothside/releases) 下载。
 
 保留旧配置和原 Mutagen 会话。第一次写入新格式前，程序会把旧配置另存到 `%APPDATA%\bothside\config.yaml.v1.bak`，已有备份会保留。旧版程序无法读取格式版本 2。需要回退时，先保留当前配置，再使用旧版备份。备份只含面板配置，任务文件应另行备份。
 
