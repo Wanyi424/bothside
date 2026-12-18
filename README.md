@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.5.0/bothside-setup-0.5.0.exe"><strong>下载 v0.5.0（Windows x64）</strong></a> · <a href="https://github.com/Wanyi424/bothside/releases/tag/v0.5.0">版本说明</a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
+  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.6.0/bothside-setup-0.6.0.exe"><strong>下载 v0.6.0（Windows x64）</strong></a> · <a href="https://github.com/Wanyi424/bothside/releases/tag/v0.6.0">版本说明</a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
 </p>
 
 <picture>
@@ -29,11 +29,11 @@
   <img src="docs/images/zh/desktop-light.png" alt="同步面板中 Design-kit 正在传往 Mac，项目文档有两处冲突，Archive 已暂停。" width="100%">
 </picture>
 
-截图使用开发版和示例数据。开发版支持[简体中文和英文](#界面语言)，上方的 v0.5.0 安装包仅提供中文界面。
+支持[简体中文和英文](#界面语言)。截图使用示例数据。
 
 ## 快速开始
 
-1. 运行 `bothside-setup-0.5.0.exe`。安装包内含 Mutagen，安装完成后会自动打开本机面板 `http://127.0.0.1:27820/`。本机目录之间同步无需 SSH 或 Tailscale。
+1. 运行 `bothside-setup-0.6.0.exe`。安装包内含 Mutagen，安装完成后会自动打开本机面板 `http://127.0.0.1:27820/`。本机目录之间同步无需 SSH 或 Tailscale。
 2. 先建两个空目录，例如 `D:\Work\Ideas` 和 `E:\Mirror\Ideas`。首次使用点「新建第一个同步任务」，已有任务时点「新建同步」。两端都选本机，分别选择目录或粘贴绝对路径。
 3. 核对任务名称、方向和忽略规则。代码项目可以忽略 `node_modules`、`dist` 等生成目录。点击「创建同步」。
 4. 在左侧目录新建 `hello.txt`，等文件出现在右侧目录后，打开右侧的文件并修改一行。使用默认的安全双向模式时，改动会传回左侧。

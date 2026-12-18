@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.5.0/bothside-setup-0.5.0.exe"><strong>Download v0.5.0 (Windows x64)</strong></a> · <a href="https://github.com/Wanyi424/bothside/releases/tag/v0.5.0">Release notes</a> · <a href="#quick-start">Quick start</a> · <a href="#faq">FAQ</a>
+  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.6.0/bothside-setup-0.6.0.exe"><strong>Download v0.6.0 (Windows x64)</strong></a> · <a href="https://github.com/Wanyi424/bothside/releases/tag/v0.6.0">Release notes</a> · <a href="#quick-start">Quick start</a> · <a href="#faq">FAQ</a>
 </p>
 
 <picture>
@@ -29,11 +29,11 @@
   <img src="docs/images/en/desktop-light.png" alt="The bothside dashboard shows Design-kit syncing to a Mac, two conflicts in Project-Docs, and a paused archive task." width="100%">
 </picture>
 
-The screenshots show the development build with sample data. It supports [English and Simplified Chinese](#language-settings). The v0.5.0 installer includes the Chinese interface only.
+Available in [English and Simplified Chinese](#language-settings). Screenshots use sample data.
 
 ## Quick start
 
-1. Run `bothside-setup-0.5.0.exe` on Windows. The installer includes Mutagen and opens the dashboard at `http://127.0.0.1:27820/`. You can sync two local folders without SSH or Tailscale.
+1. Run `bothside-setup-0.6.0.exe` on Windows. The installer includes Mutagen and opens the dashboard at `http://127.0.0.1:27820/`. You can sync two local folders without SSH or Tailscale.
 2. Create two empty folders, such as `D:\Work\Ideas` and `E:\Mirror\Ideas`. Select **Create your first sync task** or, if you already have a task, **New sync**. Choose **This PC** on both sides. Select a folder on each side or paste its full path.
 3. Review the task name, sync mode, and ignore rules. For a code project, you may want to ignore generated folders such as `node_modules` and `dist`. Select **Create sync**.
 4. Create `hello.txt` in the left folder. When it appears in the right folder, edit the copy on the right. In the default **Two-way (safe)** mode, your edit will appear on the left.
