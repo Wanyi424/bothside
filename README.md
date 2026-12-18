@@ -164,6 +164,12 @@ Mac 在「系统设置 → 通用 → 共享」中开启[远程登录](https://s
 
 </details>
 
+## 社区支持
+
+感谢 [LINUX DO](https://linux.do/) 社区和各位佬友的分享与支持。
+
+[LINUX DO](https://linux.do/) · 真诚、友善、团结、专业，共建你我引以为荣之社区。
+
 ## 参与开发
 
 [Go 后端](internal/server/) 提供控制面板接口和实时事件。[前端](web/) 使用 React、TypeScript 和 Vite，构建时嵌入 Windows 程序。文件同步由 [Mutagen](https://mutagen.io/documentation/synchronization/) 执行。

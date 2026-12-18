@@ -164,6 +164,10 @@ The dashboard keeps the last 100 transfers it observed for each task while the p
 
 </details>
 
+## Community
+
+Special thanks to the [LINUX DO](https://linux.do/) community for sharing knowledge and supporting open source.
+
 ## Getting involved
 
 The [Go backend](internal/server/) provides the control panel API and real-time events. The [frontend](web/) uses React, TypeScript, and Vite, and is embedded in the Windows program at build time. [Mutagen](https://mutagen.io/documentation/synchronization/) handles file transfers.
