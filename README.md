@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="https://wanyi424.github.io/bothside/"><strong>在线体验</strong></a> ·
   <a href="https://github.com/Wanyi424/bothside/releases/download/v0.6.0/bothside-setup-0.6.0.exe"><strong>下载 v0.6.0（Windows x64）</strong></a> · <a href="https://github.com/Wanyi424/bothside/releases/tag/v0.6.0">版本说明</a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
 </p>
 
@@ -29,7 +30,7 @@
   <img src="docs/images/zh/desktop-light.png" alt="同步面板中 Design-kit 正在传往 Mac，项目文档有两处冲突，Archive 已暂停。" width="100%">
 </picture>
 
-支持[简体中文和英文](#界面语言)。截图使用示例数据。
+支持[简体中文和英文](#界面语言)。[在线体验](https://wanyi424.github.io/bothside/)使用模拟数据，不会连接真实设备或读写文件。可在「设置 → 演示场景」切换场景，刷新页面会重置演示任务。请勿输入真实密码。
 
 ## 快速开始
 

@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="https://wanyi424.github.io/bothside/"><strong>Try the demo</strong></a> ·
   <a href="https://github.com/Wanyi424/bothside/releases/download/v0.6.0/bothside-setup-0.6.0.exe"><strong>Download v0.6.0 (Windows x64)</strong></a> · <a href="https://github.com/Wanyi424/bothside/releases/tag/v0.6.0">Release notes</a> · <a href="#quick-start">Quick start</a> · <a href="#faq">FAQ</a>
 </p>
 
@@ -29,7 +30,7 @@
   <img src="docs/images/en/desktop-light.png" alt="The bothside dashboard shows Design-kit syncing to a Mac, two conflicts in Project-Docs, and a paused archive task." width="100%">
 </picture>
 
-Available in [English and Simplified Chinese](#language-settings). Screenshots use sample data.
+Available in [English and Simplified Chinese](#language-settings). The [interactive demo](https://wanyi424.github.io/bothside/) uses sample data and never connects to real devices or accesses your files. Switch scenarios in **Settings → Demo scenes**. Reload to reset the tasks. Use sample passwords only.
 
 ## Quick start
 
