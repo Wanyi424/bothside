@@ -59,8 +59,7 @@
 .btn-primary:hover:enabled {
   background: color-mix(in srgb, var(--accent) 85%, white);
 }
-.dialog .btn-neutral,
-.dialog .segments button[aria-pressed='true'] {
+.dialog .btn-neutral {
   background: var(--subtle);
 }
 .toast {

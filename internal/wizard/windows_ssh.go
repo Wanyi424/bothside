@@ -171,7 +171,10 @@ func (w *Wizard) runWindowsSSH(ctx context.Context, input json.RawMessage) error
 	if err := decode(input, &in); err != nil {
 		return err
 	}
-	cfg := w.Store.Get()
+	return w.configureWindowsSSH(ctx, w.Store.Get(), in.TightenSSH, in.DefaultShell, true)
+}
+
+func (w *Wizard) configureWindowsSSH(ctx context.Context, cfg config.Config, tighten bool, shell string, panel bool) error {
 	if cfg.Windows.MacSideKey == "" {
 		return inputErr("请先完成前一项：Mac 端的密钥")
 	}
@@ -205,14 +208,17 @@ func (w *Wizard) runWindowsSSH(ctx context.Context, input json.RawMessage) error
 		}
 		task.MacPublicKey = strings.TrimSpace(string(out))
 	}
-	if d.SSHRule == "missing" || d.SSHRule == "disabled" || (d.SSHRule == "broad" && in.TightenSSH) {
+	if d.SSHRule == "missing" || d.SSHRule == "disabled" || (d.SSHRule == "broad" && tighten) {
 		task.SSHRule = "restrict"
 	}
-	if !d.PanelRuleOK {
+	if !panel && d.SSHD.Installed && d.SSHRule != "restricted" {
+		task.SSHRule = "allow-peer"
+	}
+	if panel && !d.PanelRuleOK {
 		task.PanelRule = &elevated.PanelRule{Port: w.Port, Program: w.Exe}
 	}
-	if in.DefaultShell == "cmd" || in.DefaultShell == "powershell" {
-		task.DefaultShell = in.DefaultShell
+	if shell == "cmd" || shell == "powershell" {
+		task.DefaultShell = shell
 	}
 	if !task.InstallSSHServer && !task.ConfigureSSHD && task.MacPublicKey == "" && task.SSHRule == "" &&
 		task.PanelRule == nil && task.DefaultShell == "" {

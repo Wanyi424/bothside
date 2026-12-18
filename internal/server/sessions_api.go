@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -26,11 +27,12 @@ const (
 type sessionCache struct {
 	lister SessionLister
 
-	mu      sync.Mutex
-	monitor context.Context // 提供最新快照的监视进程，退出后立即恢复短缓存
-	at      time.Time
-	list    []mutagen.Session
-	err     error
+	mu       sync.Mutex
+	monitor  context.Context // 提供最新快照的监视进程，退出后立即恢复短缓存
+	at       time.Time
+	list     []mutagen.Session
+	lastGood []mutagen.Session
+	err      error
 }
 
 // SessionReader 让托盘、面板和自动连接检查共用状态。变更操作和手动测试仍直接查询 Mutagen。
@@ -67,6 +69,9 @@ func (c *sessionCache) List(ctx context.Context) ([]mutagen.Session, error) {
 	// 页面关闭引起的取消不应把托盘或其他页面的状态改成失败。
 	if ctx.Err() == nil {
 		c.list, c.err, c.at = list, err, time.Now()
+		if err == nil {
+			c.lastGood = list
+		}
 	}
 	return list, err
 }
@@ -131,6 +136,7 @@ func (s *Server) streamSessions(ctx context.Context, m sessionMonitor) {
 				s.hub.publish("sessionWatch", true)
 			}
 			c.list, c.err, c.at = list, nil, time.Now()
+			c.lastGood = list
 			s.hub.publish("sessionState", s.sessionState(list))
 		})
 		// 浏览器连接可能仍在。旧监视进程退出时不能清除新进程的快照。
@@ -163,6 +169,24 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list, err := s.sessionCache.List(r.Context())
+	if errors.Is(err, mutagen.ErrDaemonNotRunning) {
+		// 停止服务不等于会话已删除。保留最后一份任务，冷启动时从保存的目录恢复显示。
+		s.sessionCache.mu.Lock()
+		last := s.sessionCache.lastGood
+		s.sessionCache.mu.Unlock()
+		views := sessions.Views(last, s.opts.Store.Get())
+		for i := range views {
+			v := &views[i]
+			v.Missing = false
+			v.State, v.StateText, v.StateHint = "disconnected", "服务已停止", "启动 Mutagen 后继续同步。"
+			v.RawStatus = "daemon-stopped"
+			v.Alpha.Connected, v.Beta.Connected = false, false
+			v.Alpha.Scanned, v.Beta.Scanned = false, false
+			v.Alpha.Staging, v.Beta.Staging = nil, nil
+		}
+		writeJSON(w, http.StatusOK, sessionsResponse{Sessions: views, Summary: sessions.Summarize(views)})
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "读取同步会话失败："+err.Error())
 		return

@@ -17,7 +17,36 @@ export type SessionInfo = {
   hostname?: string
 }
 
-export type Side = 'windows' | 'mac'
+export type Side = 'windows' | 'mac' | 'linux' | 'docker' | 'ssh'
+export type Device = {
+  id: string
+  name: string
+  os: Side
+  method: 'local' | 'ssh' | 'tailscale' | 'docker'
+  host: string
+  alias: string
+  user: string
+  port: number
+  online: boolean
+  reverse?: 'ok' | 'failed' | 'unknown'
+  reverseAlias?: string
+  unchecked?: boolean
+  tailOnline?: boolean
+  error?: string
+  fingerprint?: string
+  home?: string
+  checkedAt?: string
+  external?: boolean
+}
+export type ConnectionInput = Omit<Device, 'id' | 'online' | 'reverse' | 'checkedAt'> & {
+  id?: string
+  authorize?: boolean
+  password?: string
+}
+export type Mode = 'two-way-safe' | 'two-way-resolved' | 'one-way-safe' | 'one-way-replica'
+export type Location = { deviceId: string; path: string }
+export type HostCatalog = { ssh: Device[]; tailscale: Device[]; docker: Device[] }
+
 export type Shell = 'cmd' | 'powershell'
 
 export type Staging = {
@@ -28,10 +57,14 @@ export type Staging = {
   expectedSize: number
 }
 
-export type SessionSide = {
+export type SessionSide = Location & {
+  external?: boolean
+  os: Side
   label: string
   path: string
   host?: string
+  user?: string
+  port?: number
   connected: boolean
   scanned: boolean
   files: number
@@ -41,15 +74,7 @@ export type SessionSide = {
 }
 
 export type SessionState =
-  | 'issues'
-  | 'synced'
-  | 'syncing'
-  | 'connecting'
-  | 'disconnected'
-  | 'halted'
-  | 'paused'
-  | 'missing'
-  | 'unknown'
+  'issues' | 'synced' | 'syncing' | 'connecting' | 'disconnected' | 'halted' | 'paused' | 'missing' | 'unknown'
 
 export type Conflict = { path: string; changes: { side: string; path: string; text: string }[] }
 export type Problem = { side: string; stage: string; path: string; error: string }
@@ -83,8 +108,9 @@ export type SessionView = {
 
 export type CreateShareRequest = {
   name: string
-  windowsPath: string
-  macPath: string
+  alpha: Location
+  beta: Location
+  mode: Mode
   ignoreVcs: boolean
   ignores: string[]
 }
@@ -141,6 +167,12 @@ export type WindowsSSH = {
 }
 
 export type Settings = {
+  devices: Device[]
+  tailscale: boolean
+  remoteEnabled: boolean
+  keepRunning: boolean
+  waitForSync: boolean
+
   mac: {
     tailscale_name?: string
     tailscale_ip?: string
@@ -175,6 +207,7 @@ export type OpStep = {
 export type OpLine = { seq: number; time: string; kind: LineKind; text: string }
 
 export type OpSummary = {
+  deviceId?: string
   id: string
   kind: string
   title: string
@@ -218,6 +251,7 @@ export type WizardState = {
 }
 
 // 远程登录失效时，通知页面回到登录页。
+export const EXIT_EVENT = 'bothside:exit'
 export const UNAUTHORIZED_EVENT = 'bothside:unauthorized'
 
 export class ApiError extends Error {
@@ -264,8 +298,10 @@ export const api = {
   setPassword: (password: string) => request<void>('PUT', '/api/settings/password', { password }),
 
   sessions: () => request<{ sessions: SessionView[]; summary: SyncSummary }>('GET', '/api/sessions'),
-  preflight: (req: CreateShareRequest, signal?:AbortSignal) => request<ShareCheck>('POST', '/api/sessions/preflight', req, signal),
-  createShare: (req: CreateShareRequest) => request<Started>('POST', '/api/sessions', req),
+  preflight: (req: CreateShareRequest, signal?: AbortSignal) =>
+    request<ShareCheck>('POST', '/api/sessions/preflight', req, signal),
+  createShare: (req: CreateShareRequest, confirmed: boolean) =>
+    request<Started>('POST', '/api/sessions', { ...req, confirmed }),
   pause: (id: string) => request<void>('POST', `/api/sessions/${enc(id)}/pause`),
   resume: (id: string) => request<void>('POST', `/api/sessions/${enc(id)}/resume`),
   flush: (id: string) => request<void>('POST', `/api/sessions/${enc(id)}/flush`),
@@ -276,14 +312,28 @@ export const api = {
   recreate: (name: string) => request<Started>('POST', `/api/shares/${enc(name)}/recreate`),
   removeMissing: (name: string) => request<void>('DELETE', `/api/shares/${enc(name)}`),
 
-  listFolders: (side: Side, path: string, signal?:AbortSignal) =>
-    request<Listing>('GET', `/api/fs/${side}?path=${enc(path)}`, undefined, signal),
-  makeFolder: (side: Side, parent: string, name: string) =>
-    request<{ path: string }>('POST', `/api/fs/${side}/mkdir`, { parent, name }),
+  listFolders: (device: string, path: string, signal?: AbortSignal) =>
+    request<Listing>('GET', `/api/fs/${enc(device)}?path=${enc(path)}`, undefined, signal),
+  makeFolder: (device: string, parent: string, name: string) =>
+    request<{ path: string }>('POST', `/api/fs/${enc(device)}/mkdir`, { parent, name }),
   openWindowsFolder: (path: string) => request<void>('POST', '/api/fs/windows/open', { path }),
 
   overview: (fresh = false) => request<Overview>('GET', fresh ? '/api/overview?fresh=1' : '/api/overview'),
-  testConnection: () => request<Started>('POST', '/api/overview/check'),
+  testConnection: (id: string) => request<Started>('POST', '/api/overview/check', { id }),
+  hostCatalog: (method: keyof HostCatalog, signal?: AbortSignal) =>
+    request<Partial<HostCatalog>>('GET', '/api/hosts/catalog?method=' + enc(method), undefined, signal),
+  fingerprint: (host: string, port: number, signal?: AbortSignal) =>
+    request<{ fingerprint: string }>('POST', '/api/hosts/fingerprint', { host, port }, signal),
+  saveDevice: (data: ConnectionInput) => request<Started>('POST', '/api/hosts', data),
+  removeDevice: (id: string) => request<void>('DELETE', '/api/hosts/' + enc(id)),
+  reverse: (id: string, enabled: boolean) => request<Started>('PUT', '/api/hosts/' + enc(id) + '/reverse', { enabled }),
+  connectTailnet: () => request<Started>('POST', '/api/hosts/tailscale'),
+  exit: () => request<void>('POST', '/api/exit'),
+  panelAccess: (enabled: boolean) => request<void>('PUT', '/api/settings/remote', { enabled }),
+  preferences: (data: Partial<Pick<Settings, 'keepRunning' | 'waitForSync'>>) =>
+    request<void>('PUT', '/api/settings/background', data),
+  stopDaemon: () => request<Started>('POST', '/api/daemon/stop'),
+  waitForSync: (id: string) => request<Started>('POST', '/api/sessions/' + enc(id) + '/wait'),
   startDaemon: () => request<Started>('POST', '/api/daemon/start'),
   restartDaemon: () => request<Started>('POST', '/api/daemon/restart'),
 

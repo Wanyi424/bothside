@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"bothside/internal/ops"
+	"bothside/internal/sessions"
 	"bothside/internal/shares"
 )
 
@@ -19,6 +20,7 @@ func (s *Server) routeSessions(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sessions/{id}/pause", s.quickAction("id", (*shares.Service).Pause))
 	mux.HandleFunc("POST /api/sessions/{id}/resume", s.quickAction("id", (*shares.Service).Resume))
 	mux.HandleFunc("POST /api/sessions/{id}/flush", s.quickAction("id", (*shares.Service).Flush))
+	mux.HandleFunc("POST /api/sessions/{id}/wait", s.longAction("id", "同步并等待", (*shares.Service).FlushWait))
 	mux.HandleFunc("POST /api/sessions/{id}/adopt", s.longAction("id", "接管", (*shares.Service).Adopt))
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.longAction("id", "删除", (*shares.Service).Delete))
 	mux.HandleFunc("PUT /api/sessions/{id}/ignores", s.handleUpdateIgnores)
@@ -67,7 +69,7 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		if err := sv.Create(ctx, req); err != nil {
 			return nil, err
 		}
-		s.opts.Logger.Info("已添加共享目录", "名称", req.Name, "Windows", req.WindowsPath, "Mac", req.MacPath)
+		s.opts.Logger.Info("已添加共享目录", "名称", req.Name, "左端", req.Alpha.DeviceID, "右端", req.Beta.DeviceID)
 		return map[string]string{"name": req.Name}, nil
 	})
 }
@@ -85,6 +87,9 @@ func (s *Server) handleUpdateIgnores(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if !s.allowTask(w, r, id) {
+		return
+	}
 	name := s.sessionName(id)
 	s.startOp(w, "share", "修改「"+name+"」的忽略规则", operationTimeout, func(ctx context.Context, op *ops.Op) (any, error) {
 		op.SetShareName(name)
@@ -107,6 +112,36 @@ func (s *Server) sessionName(id string) string {
 }
 
 // quickAction 是很快就能完成的操作（暂停、恢复、立即同步、移除记录），直接返回结果。
+// Mutagen 还接受前缀和名称选择器，面板只操作用户实际选中的完整会话 ID。
+func (s *Server) allowTask(w http.ResponseWriter, r *http.Request, id string) bool {
+	if s.sessionCache == nil {
+		writeError(w, 503, "无法读取同步任务")
+		return false
+	}
+	list, err := s.sessionCache.List(r.Context())
+	if err != nil {
+		writeError(w, 502, err.Error())
+		return false
+	}
+	for _, v := range list {
+		if v.Identifier != id {
+			continue
+		}
+		if isRemote(r) {
+			cfg := s.opts.Store.Get()
+			_, alpha := sessions.Resolve(v.Alpha, cfg)
+			_, beta := sessions.Resolve(v.Beta, cfg)
+			if !alpha || !beta {
+				writeError(w, 403, "远程面板只能操作已保存连接的任务")
+				return false
+			}
+		}
+		return true
+	}
+	writeError(w, 404, "同步任务已不存在")
+	return false
+}
+
 func (s *Server) quickAction(param string, fn func(*shares.Service, context.Context, string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sv := s.sharesOrError(w)
@@ -116,6 +151,9 @@ func (s *Server) quickAction(param string, fn func(*shares.Service, context.Cont
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		key := r.PathValue(param)
+		if param == "id" && !s.allowTask(w, r, key) {
+			return
+		}
 		if err := fn(sv, ctx, key); err != nil {
 			s.opts.Logger.Error("同步会话操作失败", "请求", r.Method+" "+r.URL.Path, "错误", err)
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -134,6 +172,9 @@ func (s *Server) longAction(param, verb string, fn func(*shares.Service, context
 			return
 		}
 		key := r.PathValue(param)
+		if param == "id" && !s.allowTask(w, r, key) {
+			return
+		}
 		name := key
 		if param == "id" {
 			name = s.sessionName(key)

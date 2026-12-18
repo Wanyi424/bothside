@@ -47,18 +47,18 @@ func (f *fakeMutagen) Flush(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeMutagen) FlushWait(_ context.Context, id string) error {
+	f.calls = append(f.calls, "wait "+id)
+	return nil
+}
+
 // fakeFolders：键为路径，值为 "empty" 或 "full"；没有列出的路径视为不存在。
 type fakeFolders map[string]string
 
-func (f fakeFolders) LocalFolderState(dir string) (bool, bool, error) {
+func (f fakeFolders) FolderState(_ context.Context, _ config.Device, dir string) (bool, bool, error) {
 	state, ok := f[dir]
 	return ok, state == "empty", nil
 }
-func (f fakeFolders) MacFolderState(_ context.Context, _ string, dir string) (bool, bool, error) {
-	state, ok := f[dir]
-	return ok, state == "empty", nil
-}
-
 func newService(t *testing.T, alias string, list []mutagen.Session, folders fakeFolders) (*Service, *fakeMutagen) {
 	t.Helper()
 	store, _, err := config.Open(filepath.Join(t.TempDir(), "config.yaml"))

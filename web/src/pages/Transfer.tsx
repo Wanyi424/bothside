@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, Pause, Play, Search, X 
 import type { SessionView } from '../api'
 import { baseName, formatClock } from '../format'
 import { displayName } from '../status'
-import { direction, platform, percentage, sameFile } from '../transfers'
+import { direction, percentage, sameFile } from '../transfers'
 import { IconButton, Platform } from '../ui/controls'
 import { Reels, spring } from './art'
 import { FileMark, FilePaths, fileKey, isCurrent, sizeText } from './FileFeed'
@@ -36,10 +36,10 @@ export function Transfer({ v, batch, jump }: { v: SessionView; batch: TransferGr
       <section className="jr-receipt jr-transfer" data-pause={v.paused}>
         <div className="jr-receipt-top">
           <span className="jr-transfer-dir">
-            <Platform side={platform(from.label)} size={14} />
+            <Platform side={from.os} size={14} />
             {from.label}
             <ArrowRight size={15} />
-            <Platform side={platform(to.label)} size={14} />
+            <Platform side={to.os} size={14} />
             {to.label}
           </span>
           {(stage || v.paused) && (

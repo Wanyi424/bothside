@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { CircleAlert, FolderPlus, LoaderCircle, Settings2 } from 'lucide-react'
 import { useData, useUI } from '../panel'
@@ -10,40 +10,31 @@ import { goTo, type Route } from '../route'
 import { shareKey } from '../status'
 import { transferKey } from '../transfers'
 import { Activity } from './Activity'
-import { AddShare } from './AddShare'
+import { DeviceRail } from './DeviceRail'
+import { hostFor, inScope, local } from '../endpoints'
 import { Header, Bridge } from './Header'
-import { Settings } from './Settings'
 import { Library } from './Library'
 import { Inspector } from './Inspector'
 import { categories, Emblem, useMarks } from './Marks'
 import { Connection, ServiceButton } from './Connection'
 
+const AddShare = lazy(() => import('./AddShare').then((m) => ({ default: m.AddShare })))
+const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
+
 function Advisory() {
-  const { session, syncError, overviewError, overview } = useData()
+  const { syncError, overviewError, overview } = useData()
   const service = overview?.syncService
-  const issue = !session.setupDone
-    ? '请先完成两台电脑的连接设置'
-    : service?.action && service.state !== 'ok'
-      ? service.text
-      : syncError || overviewError || (overview?.devices.state === 'error' ? overview.devices.text : '')
+  const issue = service?.action && service.state !== 'ok' ? service.text : syncError || overviewError
   if (!issue) return null
   return (
     <div role="status" className="advisory">
       <CircleAlert size={17} />
       <span>{issue}</span>
-      {!session.setupDone ? (
-        <Button small kind="primary" onClick={() => goTo({ page: 'setup' })}>
-          继续设置
-        </Button>
-      ) : service?.action ? (
+      {service?.action ? (
         <ServiceButton item={service} />
-      ) : syncError || overviewError ? (
+      ) : (
         <Button small onClick={refreshActive}>
           重试
-        </Button>
-      ) : (
-        <Button small onClick={() => goTo({ page: 'connection' })}>
-          查看连接
         </Button>
       )}
     </div>
@@ -51,14 +42,26 @@ function Advisory() {
 }
 
 export function Desk({ route }: { route: Route }) {
-  const { shares, session, syncError, loading } = useData()
+  const { shares: allShares, settings, overview, syncError, loading } = useData()
+  const devices = settings?.devices ?? [local]
   const { notify } = useUI()
-  const [creating, create] = useState(false)
+  const [creating, create] = useState<string | null>(null)
+  const ready = overview?.syncService.state === 'ok'
   const [generation, bump] = useState(0)
   const [drafts, setDrafts] = useState<Record<string, Rules>>({})
   const last = useRef<SessionView | undefined>(undefined)
   const [createdName, setCreatedName] = useState('')
   const modal = route.page === 'settings' || route.page === 'connection'
+  const lastScope = useRef('')
+  const memory = useRef(new Map<string, string>())
+  const requested = modal
+    ? lastScope.current
+    : route.page === 'sync' || route.page === 'share'
+      ? route.device || ''
+      : ''
+  const scope = requested && (!settings || hostFor(devices, requested)) ? requested : ''
+  const scoped = hostFor(devices, scope)
+  const shares = scope ? allShares.filter((v) => inScope(v, scope)) : allShares
   const targetId = route.page === 'share' ? route.id : modal && last.current ? shareKey(last.current) : ''
   // 重建、接管会更换会话编号。只在原共享两端路径相同时跟随它切换编号。
   const target = shares.find((v) => shareKey(v) === targetId)
@@ -68,20 +71,43 @@ export function Desk({ route }: { route: Route }) {
       ? shares.find((v) => transferKey(v) === transferKey(previous))
       : undefined
   const selected = target ?? replacement ?? shares[0]
+  useLayoutEffect(() => {
+    if (!modal) {
+      lastScope.current = scope
+      if (selected) memory.current.set(scope, shareKey(selected))
+    }
+  }, [scope, selected, modal])
   const { kind } = useMarks()
   const color = selected ? categories[kind(selected)].hue : 'lime'
   useLayoutEffect(() => {
     document.documentElement.dataset.ink = color
   }, [color])
 
-  const choose = useCallback((v: SessionView, replace = false) => {
-    goTo({ page: 'share', id: shareKey(v) }, replace)
-    if (window.scrollY > 100)
-      window.scrollTo({
-        top: 0,
-        behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth',
-      })
-  }, [])
+  const choose = useCallback(
+    (v: SessionView, replace = false) => {
+      const device = inScope(v, scope) ? scope : v.beta.os === 'windows' ? v.alpha.deviceId : v.beta.deviceId
+      goTo({ page: 'share', id: shareKey(v), device }, replace)
+      if (window.scrollY > 100)
+        window.scrollTo({
+          top: 0,
+          behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth',
+        })
+    },
+    [scope],
+  )
+  const switchDevice = (id: string) => {
+    if (id === scope) {
+      if (modal) close()
+      return
+    }
+    const own = allShares.filter((t) => inScope(t, id))
+    const previous = own.find((t) => shareKey(t) === memory.current.get(id))
+    const next = previous || own.find((t) => t === selected) || own[0]
+    const route = next
+      ? { page: 'share' as const, id: shareKey(next), device: id }
+      : { page: 'sync' as const, device: id }
+    goTo(route, modal)
+  }
   const reset = () => {
     goTo({ page: 'sync' })
     bump((n) => n + 1)
@@ -92,7 +118,7 @@ export function Desk({ route }: { route: Route }) {
 
   useEffect(() => {
     if (loading || syncError) return
-    const fresh = createdName && shares.find((v) => v.name === createdName && !v.missing)
+    const fresh = createdName && allShares.find((v) => v.name === createdName && !v.missing)
     if (fresh) {
       setCreatedName('')
       bump((n) => n + 1)
@@ -100,9 +126,13 @@ export function Desk({ route }: { route: Route }) {
       return
     }
     if (!target && route.page === 'share') {
+      if (requested && !scope && settings) {
+        goTo({ page: 'sync' }, true)
+        return
+      }
       if (replacement) choose(replacement, true)
       else if (!previous || shareKey(previous) !== targetId) {
-        notify('找不到这个共享目录', true)
+        notify('找不到这个同步任务', true)
         goTo({ page: 'sync' }, true)
       }
     }
@@ -110,6 +140,10 @@ export function Desk({ route }: { route: Route }) {
   }, [
     shares,
     createdName,
+    allShares,
+    requested,
+    scope,
+    settings,
     route.page,
     loading,
     syncError,
@@ -122,6 +156,15 @@ export function Desk({ route }: { route: Route }) {
     notify,
   ])
 
+  const add = useCallback(() => {
+    if (!ready) return
+    if (scoped && (!scoped.online || scoped.external)) {
+      goTo({ page: 'connection', id: scoped.id })
+      return
+    }
+    // 全部任务下沿用当前任务的目标；已限定设备时始终优先使用所选设备。
+    create(scope || selected?.beta.deviceId || '')
+  }, [ready, scope, scoped, selected?.beta.deviceId])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -129,34 +172,40 @@ export function Desk({ route }: { route: Route }) {
         document.querySelector('dialog[open],.menu') ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLButtonElement
+        (e.target instanceof HTMLButtonElement && !e.target.closest('.device-rail'))
       )
         return
-      if (e.key === 'n' && !e.metaKey && !e.ctrlKey && session.setupDone) create(true)
+      if (e.key === 'n' && !e.metaKey && !e.ctrlKey) add()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [session.setupDone])
-  const add = () => (session.setupDone ? create(true) : goTo({ page: 'setup' }))
+  }, [add])
   const close = () => {
     if (window.history.state?.fromDesk) window.history.back()
     else goTo({ page: 'sync' }, true)
   }
   return (
     <>
-      <Header onSettings={() => goTo({ page: 'settings' })} pair={route.page === 'connection'} reset={reset} />
+      <Header onSettings={() => goTo({ page: 'settings' })} reset={reset}>
+        <DeviceRail current={scope} switchDevice={switchDevice} />
+      </Header>
       <Advisory />
       {!shares.length ? (
-        <main className="first-share">
+        <main className="first-share" key={scope}>
           {loading ? (
             <div className="loading-state" role="status">
               <LoaderCircle className="spin" size={22} />
-              正在读取共享目录
+              正在读取同步任务
             </div>
           ) : (
             !syncError &&
-            session.setupDone && (
-              <button className="first-action" type="button" aria-label="添加共享" onClick={add}>
+            ready && (
+              <button
+                className="first-action"
+                type="button"
+                aria-label={scoped && !scoped.online ? '检查连接' : '新建同步'}
+                onClick={add}
+              >
                 <span className="first-illustration" aria-hidden="true">
                   <span className="lime">
                     <Emblem type="folder" />
@@ -168,7 +217,17 @@ export function Desk({ route }: { route: Route }) {
                 </span>
                 <span className="btn btn-primary">
                   <FolderPlus size={18} />
-                  添加第一个共享
+                  {scoped ? (
+                    <span className="ellipsis">
+                      {!scoped.online
+                        ? '检查 ' + scoped.name + ' 的连接'
+                        : scoped.method === 'local'
+                          ? '新建本机同步'
+                          : '与 ' + scoped.name + ' 新建同步'}
+                    </span>
+                  ) : (
+                    '新建第一个同步任务'
+                  )}
                 </span>
               </button>
             )
@@ -176,7 +235,14 @@ export function Desk({ route }: { route: Route }) {
         </main>
       ) : (
         <main className="desk">
-          <Library key={generation} selected={selected} shares={shares} select={choose} add={add} />
+          <Library
+            key={scope + '-' + generation}
+            selected={selected}
+            shares={shares}
+            select={choose}
+            add={add}
+            scope={scope}
+          />
           <div className="console">
             <AnimatePresence mode="sync">
               {selected && (
@@ -191,7 +257,11 @@ export function Desk({ route }: { route: Route }) {
           </div>
         </main>
       )}
-      {creating && <AddShare onClose={() => create(false)} onCreated={created} />}
+      {creating !== null && (
+        <Suspense fallback={null}>
+          <AddShare preset={creating} onClose={() => create(null)} onCreated={created} />
+        </Suspense>
+      )}
       {route.page === 'settings' && (
         <Dialog
           title={
@@ -205,13 +275,31 @@ export function Desk({ route }: { route: Route }) {
           className="preferences"
           onClose={close}
         >
-          <Settings />
+          <Suspense fallback={null}>
+            <Settings />
+          </Suspense>
         </Dialog>
       )}
-      {route.page === 'connection' && <Connection close={close} />}
+      {route.page === 'connection' && (
+        <Connection
+          active={selected}
+          scope={scope}
+          switchDevice={switchDevice}
+          target={route.id}
+          close={close}
+          jump={(v) => {
+            bump((n) => n + 1)
+            choose(v, true)
+          }}
+          add={(id) => {
+            close()
+            create(id)
+          }}
+        />
+      )}
       <Activity
         jump={(v) => {
-          create(false)
+          create(null)
           bump((n) => n + 1)
           choose(v)
         }}

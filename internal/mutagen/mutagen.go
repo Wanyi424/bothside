@@ -126,6 +126,11 @@ func (c *Client) Flush(ctx context.Context, id string) error {
 	return err
 }
 
+func (c *Client) FlushWait(ctx context.Context, id string) error {
+	_, err := c.run(ctx, false, "sync", "flush", id)
+	return err
+}
+
 // Terminate 删除会话：只停止同步，两边的文件都不受影响。
 func (c *Client) Terminate(ctx context.Context, id string) error {
 	_, err := c.run(ctx, false, "sync", "terminate", id)

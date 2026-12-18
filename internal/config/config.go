@@ -18,33 +18,39 @@ import (
 
 const (
 	// CurrentVersion 是当前配置文件格式的版本号。
-	CurrentVersion = 1
+	CurrentVersion = 2
 	// DefaultPort 是控制面板默认使用的端口。
 	DefaultPort = 27820
 )
 
 // Config 是配置文件的完整内容。
 type Config struct {
-	Version   int     `yaml:"version"`
-	Panel     Panel   `yaml:"panel"`
-	Autostart bool    `yaml:"autostart"`
-	Mac       Mac     `yaml:"mac"`
-	Windows   Windows `yaml:"windows"`
-	Shares    []Share `yaml:"shares"`
+	Version     int      `yaml:"version"`
+	Panel       Panel    `yaml:"panel"`
+	Autostart   bool     `yaml:"autostart"`
+	Mac         Mac      `yaml:"mac"`
+	Windows     Windows  `yaml:"windows"`
+	Devices     []Device `yaml:"devices,omitempty"`
+	StopOnExit  bool     `yaml:"stop_on_exit,omitempty"`
+	WaitForSync bool     `yaml:"wait_for_sync,omitempty"`
+	Shares      []Share  `yaml:"shares"`
 }
 
 // Panel 是控制面板的设置。
 type Panel struct {
-	Port int `yaml:"port"`
+	RemoteDisabled bool `yaml:"remote_disabled,omitempty"`
+	Port           int  `yaml:"port"`
 	// PasswordHash 只保存密码的加密指纹（bcrypt），不保存明文。为空表示还没设置密码。
 	PasswordHash string `yaml:"password_hash,omitempty"`
 }
 
 // Mac 是要连接的那台 Mac 的信息。
 type Mac struct {
-	TailscaleName string `yaml:"tailscale_name,omitempty" json:"tailscale_name,omitempty"`
-	TailscaleIP   string `yaml:"tailscale_ip,omitempty" json:"tailscale_ip,omitempty"`
-	User          string `yaml:"user,omitempty" json:"user,omitempty"`
+	DisplayName     string `yaml:"display_name,omitempty" json:"display_name,omitempty"`
+	ReverseDisabled bool   `yaml:"reverse_disabled,omitempty" json:"-"`
+	TailscaleName   string `yaml:"tailscale_name,omitempty" json:"tailscale_name,omitempty"`
+	TailscaleIP     string `yaml:"tailscale_ip,omitempty" json:"tailscale_ip,omitempty"`
+	User            string `yaml:"user,omitempty" json:"user,omitempty"`
 	// SSHAlias 是 Windows 上连接 Mac 用的 SSH 别名。
 	SSHAlias string `yaml:"ssh_alias,omitempty" json:"ssh_alias,omitempty"`
 	// HostKeyFingerprint 是向导首次连接时记录的 Mac 主机密钥指纹，显示在设置页供核对。
@@ -64,11 +70,13 @@ type Windows struct {
 
 // Share 是一个由 bothside 管理的共享目录。
 type Share struct {
-	Name        string `yaml:"name"`
-	WindowsPath string `yaml:"windows_path"`
-	MacPath     string `yaml:"mac_path"`
-	// Mode 是同步模式。bothside 新建的共享不写这一项，表示 two-way-safe；
-	// 接管的会话如果原来用的是其他模式，会记在这里，重建时保持不变。
+	Name  string   `yaml:"name"`
+	Alpha Location `yaml:"alpha,omitempty"`
+	Beta  Location `yaml:"beta,omitempty"`
+	// 保留旧文件和旧版面板写入的 Windows 与 Mac 路径。
+	WindowsPath string `yaml:"windows_path,omitempty"`
+	MacPath     string `yaml:"mac_path,omitempty"`
+	// 未指定同步模式时沿用 Mutagen 的安全双向模式。
 	Mode      string   `yaml:"mode,omitempty"`
 	IgnoreVCS bool     `yaml:"ignore_vcs"`
 	Ignores   []string `yaml:"ignores"`
@@ -177,16 +185,40 @@ func (s *Store) Update(fn func(*Config)) error {
 	defer s.mu.Unlock()
 
 	next := s.cfg
+	next.Version = CurrentVersion
+	next.Devices = slices.Clone(next.Devices)
 	next.Shares = append([]Share(nil), s.cfg.Shares...)
 	fn(&next)
 	if err := next.validate(); err != nil {
 		return err
+	}
+	if s.cfg.Version < CurrentVersion {
+		// 旧程序不能读取新格式。首次保存前保留一份原始配置，不覆盖已有备份。
+		if err := backupV1(s.path); err != nil {
+			return fmt.Errorf("备份旧版配置失败：%w", err)
+		}
 	}
 	if err := write(s.path, next); err != nil {
 		return err
 	}
 	s.cfg = next
 	return nil
+}
+
+func backupV1(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path+".v1.bak", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
 }
 
 // write 先写到临时文件再改名替换，避免写到一半出错时把原文件弄坏。

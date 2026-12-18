@@ -173,8 +173,6 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted) 40%, transparent) transparent;
 }
 .jr-sidebar {
   padding: 0 12px 20px;
@@ -308,7 +306,6 @@
 .jr-content {
   height: 100%;
   padding: var(--gutter);
-  padding-left: calc(var(--gutter) - 3px);
   --accent-text: var(--face);
   --on-face: var(--print-black);
 }
@@ -507,9 +504,6 @@
   height: 100%;
   position: absolute;
   inset: 0;
-  scrollbar-gutter: stable;
-  padding-right: 6px;
-  margin-right: -13px;
 }
 .jr-file {
   border-bottom: 1px solid var(--line);
@@ -954,10 +948,6 @@
     min-height: 50px;
     gap: 9px;
     font-size: 13px;
-  }
-  .jr-queue {
-    margin-right: -7px;
-    padding-right: 3px;
   }
   .jr-time-summary {
     margin-block: 15px 7px;

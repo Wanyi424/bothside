@@ -39,7 +39,7 @@ func (h *hub) publish(kind string, v any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	// 页面在首次加载和重连时主动读取这两项，发送后无需继续保存相应的 JSON。
-	if kind != "sessionState" && kind != "overview" {
+	if kind != "sessionState" && kind != "overview" && kind != "settingsChanged" {
 		h.latest[kind] = data
 	}
 	for s := range h.subs {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import {
   Check,
@@ -12,10 +12,12 @@ import {
   CircleCheck,
   TriangleAlert,
   Layers,
+  SquareTerminal,
 } from 'lucide-react'
 import type { SessionView } from '../api'
 import { stats, shareStatus, needsAttention, shareKey, displayName, shortMode } from '../status'
-import { IconButton, Menu, Button } from '../ui/controls'
+import { deviceName, oneWay, hostFor } from '../endpoints'
+import { IconButton, Menu, Button, Platform } from '../ui/controls'
 import { progress } from '../transfers'
 import { useData } from '../panel'
 import { glide } from './art'
@@ -26,9 +28,18 @@ type Props = {
   selected: SessionView | undefined
   select: (v: SessionView) => void
   add: () => void
+  scope: string
 }
 
-function Status({ v }: { v: SessionView }) {
+function Status({ v, scope }: { v: SessionView; scope: string }) {
+  const { settings, shares } = useData()
+  const multi =
+    !scope && shares.some((t) => t.alpha.deviceId !== v.alpha.deviceId || t.beta.deviceId !== v.beta.deviceId)
+  const target = v.beta.os === 'windows' && v.alpha.os !== 'windows' ? v.alpha : v.beta
+  const device =
+    target.os === 'windows'
+      ? v.alpha.path.slice(0, 2) + (oneWay(v.mode) ? ' → ' : ' ⇄ ') + v.beta.path.slice(0, 2)
+      : deviceName(settings?.devices ?? [], target)
   const status = shareStatus(v)
   const ratio = progress(v)
   return (
@@ -52,13 +63,22 @@ function Status({ v }: { v: SessionView }) {
         {status.kind === 'active' ? '同步中' : status.text}
         {ratio !== null && <b className="share-pct">{ratio.percent}%</b>}
       </span>
+      {(multi || !v.managed) && (
+        <span className="sleeve-target" title={device}>
+          {!v.managed ? <SquareTerminal size={14} /> : <Platform side={target.os} size={13} />}
+          <span className="ellipsis">{device}</span>
+        </span>
+      )}
     </div>
   )
 }
 
-export function Library({ shares, selected, select, add }: Props) {
+export function Library({ shares, selected, select, add, scope }: Props) {
   const { kind } = useMarks()
-  const { session } = useData()
+  const { settings, overview } = useData()
+  const scoped=hostFor(settings?.devices??[],scope)
+  const disconnected=scoped?.online===false
+  const devices = settings?.devices ?? []
   const selectedKey = selected && shareKey(selected)
   const [search, setSearch] = useState(false)
   const [query, setQuery] = useState('')
@@ -66,6 +86,7 @@ export function Library({ shares, selected, select, add }: Props) {
   const field = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const swiping = useRef(false)
+  const firstDisplay = useRef(true)
   const show = () => {
     setSearch(true)
     requestAnimationFrame(() => field.current?.focus())
@@ -76,17 +97,28 @@ export function Library({ shares, selected, select, add }: Props) {
     setFilter('all')
   }
   const filters = [
-    { id: 'all', name: '全部共享', icon: Layers, check: () => true },
+    { id: 'all', name: '全部状态', icon: Layers, check: () => true },
     { id: 'problems', name: '待处理', icon: CircleAlert, check: needsAttention },
     { id: 'sync', name: '同步中', icon: RefreshCw, check: (v: SessionView) => v.state === 'syncing' },
     { id: 'done', name: '已同步', icon: Check, check: (v: SessionView) => v.state === 'synced' },
     { id: 'paused', name: '已暂停', icon: Pause, check: (v: SessionView) => v.paused },
   ]
-  const activeFilter = filters.find((f) => f.id === filter)!
+  const activeFilter = filters.find((f) => f.id === filter) ?? filters[0]
   const results = shares.filter(
     (v) =>
       activeFilter.check(v) &&
-      [v.name, v.alpha.path, v.beta.path].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+      [
+        v.name,
+        v.alpha.path,
+        v.beta.path,
+        deviceName(devices, v.alpha),
+        deviceName(devices, v.beta),
+        v.alpha.host,
+        v.beta.host,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   )
   const selectRelative = (dir: number) => {
     const i = results.findIndex((s) => shareKey(s) === selectedKey)
@@ -123,13 +155,15 @@ export function Library({ shares, selected, select, add }: Props) {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = box.current?.querySelector<HTMLElement>('[data-selected=true]')
     if (!el) return
     const container = box.current!,
       start = container.getBoundingClientRect()
     const b = el.getBoundingClientRect()
-    const motion = matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth'
+    // 切换设备会重新挂载任务栏。初次恢复位置不从第一个任务滚过来，避免和正在开始的手势争用滚动。
+    const motion = firstDisplay.current || matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth'
+    firstDisplay.current = false
     if (matchMedia('(max-width:780px)').matches) {
       swiping.current = false
       container.scrollTo({
@@ -158,7 +192,7 @@ export function Library({ shares, selected, select, add }: Props) {
   })
   const rows = results.map((v) => (selectedKey === shareKey(v) ? 'var(--tall)' : 'var(--short)')).join(' ')
   return (
-    <section className="library" aria-label="共享目录">
+    <section className="library" aria-label="同步任务">
       <div className="shelf-head">
         <AnimatePresence mode="popLayout" initial={false}>
           {search ? (
@@ -174,8 +208,8 @@ export function Library({ shares, selected, select, add }: Props) {
               <input
                 ref={field}
                 value={query}
-                aria-label="搜索共享"
-                placeholder="搜索名称或路径"
+                aria-label="搜索同步任务"
+                placeholder="搜索名称、设备或路径"
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') reset()
@@ -196,20 +230,21 @@ export function Library({ shares, selected, select, add }: Props) {
               exit={{ opacity: 0, x: 10 }}
               transition={glide}
             >
-              <h1>{filter === 'all' ? '共享目录' : activeFilter.name}</h1>
+              <h1 className="ellipsis">{activeFilter.id === 'all' ? '同步任务' : activeFilter.name}</h1>
               <span>{results.length}</span>
-              <IconButton label="搜索共享 (/)" icon={Search} onClick={show} />
+              <IconButton label="搜索任务 (/)" icon={Search} onClick={show} />
             </motion.div>
           )}
         </AnimatePresence>
         <Menu
-          label="筛选共享"
+          label="筛选任务"
+          popupClass="task-filter"
           icon={ListFilter}
-          active={filter !== 'all'}
+          active={activeFilter.id !== 'all'}
           items={filters.map((f) => ({
             text: f.name,
             icon: f.icon,
-            checked: f.id === filter,
+            checked: f.id === activeFilter.id,
             extra: <small>{shares.filter(f.check).length}</small>,
             onPick: () => {
               setFilter(f.id)
@@ -222,18 +257,21 @@ export function Library({ shares, selected, select, add }: Props) {
           className="new-folder"
           type="button"
           onClick={add}
-          title="添加共享"
-          aria-label="添加共享"
-          disabled={!session.setupDone}
+          title={scoped?.external?'请先在管理连接中添加此设备':disconnected ? '设备离线，恢复连接后即可新建同步' : '新建同步'}
+          aria-label="新建同步"
+          disabled={scoped?.external||disconnected||overview?.syncService.state!=='ok'}
         >
           <Plus size={19} />
-          <span>添加共享</span>
+          <span>新建同步</span>
         </button>
       </div>
       <div
         className="pile"
         ref={box}
-        onPointerDown={() => {
+        onPointerDown={(event) => {
+          swiping.current = event.pointerType !== 'touch'
+        }}
+        onTouchMove={() => {
           swiping.current = true
         }}
         onWheel={(e) => {
@@ -266,14 +304,14 @@ export function Library({ shares, selected, select, add }: Props) {
                   <span>{v.missing || v.paused ? shortMode(v) : stats(v.alpha)}</span>
                   <span>{shortMode(v)}</span>
                 </div>
-                <Status v={v} />
+                <Status v={v} scope={scope} />
               </div>
             </button>
           )
         })}
         {!results.length && (
           <div className="no-shares">
-            <p>没有匹配的目录</p>
+            <p>没有匹配的任务</p>
             <Button small onClick={reset}>
               查看全部
             </Button>

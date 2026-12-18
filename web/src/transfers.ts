@@ -1,4 +1,4 @@
-import type { SessionView, Staging, Side } from './api'
+import type { SessionView, Staging } from './api'
 
 export type Receiver = 'alpha' | 'beta'
 export type Batch = Staging & { receiver: Receiver }
@@ -7,7 +7,8 @@ const receivers: Receiver[] = ['alpha', 'beta']
 const recentFileLimit = 100
 
 // 同一组路径的会话重建后继续展示本页记录，换了路径的同名共享则独立计数。
-export const transferKey = (v: SessionView) => JSON.stringify([v.name, v.alpha.path, v.beta.path])
+export const transferKey = (v: SessionView) =>
+  JSON.stringify([v.name, v.alpha.deviceId, v.alpha.path, v.beta.deviceId, v.beta.path])
 export const sameFile = (a: FileEvent, b: FileEvent) => a.receiver === b.receiver && a.path === b.path
 
 export function batches(v: SessionView): Batch[] {
@@ -33,8 +34,6 @@ export function percentage(received: number, total: number) {
   if (!total) return 0
   return received >= total ? 100 : Math.min(99, Math.round((received / total) * 100))
 }
-
-export const platform = (label: string): Side => (label === 'Mac' ? 'mac' : 'windows')
 
 export function direction(v: SessionView, receiver: Receiver) {
   return { from: v[receiver === 'beta' ? 'alpha' : 'beta'], to: v[receiver] }

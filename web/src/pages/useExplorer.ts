@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Listing, SessionView } from '../api'
-import type { Side } from '../api'
+import type { Side, Device } from '../api'
+import { pathKey, osName } from '../endpoints'
 import { api, errorText } from '../api'
 import { baseName } from '../format'
 
@@ -8,7 +9,7 @@ export type Crumb = { name: string; path: string }
 export function trailFor(side: Side, path: string, home: string): Crumb[] {
   const win = side === 'windows'
   const sep = win ? '\\' : '/'
-  const aliased = !win && !!home && (path === home || path.startsWith(home + '/'))
+  const aliased = !win && side !== 'docker' && !!home && (path === home || path.startsWith(home + '/'))
   let cursor = win ? '' : aliased ? home : '/'
   const trail = [{ path: cursor, name: win ? '此电脑' : aliased ? '~' : '/' }]
   for (const name of path.slice(cursor.length).split(sep).filter(Boolean)) {
@@ -34,26 +35,28 @@ function cleanLocation(side: Side, raw: string, home: string) {
 }
 
 // 用绝对路径的目录边界区分 Work 与 Workspace，预检最终仍由数据源处理。
-export function association(path: string, side: Side, shares: SessionView[]) {
+export function association(path: string, device: Device, shares: SessionView[]) {
   if (!path) return null
-  const key = (raw: string) => raw.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase() + '/'
+  const key = (raw: string) => pathKey(raw, device.os)
   const dir = key(path)
-  for (const v of shares) {
-    const target = [v.alpha, v.beta].find((s) => s.label === (side === 'windows' ? 'Windows' : 'Mac'))
-    if (!target?.path) continue
-    const known = key(target.path)
-    if (known === dir) return { label: '已共享', share: v.name, reason: '这个文件夹已共享为「' + v.name + '」' }
-    if (dir.startsWith(known)) return { label: '已共享', share: v.name, reason: '已包含在「' + v.name + '」中' }
-    if (known.startsWith(dir))
-      return { label: '含共享目录', share: v.name, reason: '包含共享「' + v.name + '」，请选择其他子目录' }
-  }
+  let parent: string | undefined
+  for (const v of shares)
+    for (const target of [v.alpha, v.beta]) {
+      if (target.deviceId !== device.id || !target.path) continue
+      const known = key(target.path)
+      if (known === dir) return { label: '已同步', share: v.name, reason: '此目录已用于任务「' + v.name + '」' }
+      if (dir.startsWith(known)) return { label: '已同步', share: v.name, reason: '已包含在任务「' + v.name + '」中' }
+      if (known.startsWith(dir)) parent = v.name
+    }
+  if (parent) return { label: '含同步目录', share: parent, reason: '包含任务「' + parent + '」，请选择其他子目录' }
   return null
 }
 type Edit = 'path' | 'mkdir' | 'filter' | ''
 type Visit = { listing: Listing; branch: Listing[]; selected: string; direction: number; from: string; focus: boolean }
 type Intent = 'open' | 'up' | 'start' | 'back' | 'forward'
 
-export function useExplorer(side: Side) {
+export function useExplorer(device: Device) {
+  const side = device.os
   const root = ''
   const [visit, setVisit] = useState<Visit | null>(null)
   const [busy, setBusy] = useState(true)
@@ -68,7 +71,7 @@ export function useExplorer(side: Side) {
   const position = useRef(-1)
   const current = visit?.listing.path ?? ''
   const picked = visit?.selected ?? ''
-  const label = side === 'windows' ? 'Windows' : 'Mac'
+  const label = osName[side]
   const trail = trailFor(side, current, home.current)
   const list = visit?.listing
   const branch = visit?.branch ?? []
@@ -110,10 +113,10 @@ export function useExplorer(side: Side) {
     setBusy(true)
     setError('')
     try {
-      const target = createName ? (await api.makeFolder(side, current, createName)).path : path
-      const listing = await api.listFolders(side, target, signal)
+      const target = createName ? (await api.makeFolder(device.id, current, createName)).path : path
+      const listing = await api.listFolders(device.id, target, signal)
       if (signal.aborted) return
-      if (side === 'mac' && intent === 'start') home.current = listing.path
+      if (side !== 'windows' && intent === 'start') home.current = listing.path
       const next = listing.path
       const dir =
         intent === 'up' || intent === 'back' || (next.length < current.length && current.startsWith(next)) ? -1 : 1
@@ -145,9 +148,16 @@ export function useExplorer(side: Side) {
     }
   }
   useEffect(() => {
+    setVisit(null)
+    setHidden(false)
+    fold(false)
+    cancel()
+    position.current = -1
+    locations.current = []
+    home.current = ''
     void visitPath(root, 'start')
     return () => request.current?.abort()
-  }, [side, root])
+  }, [device.id, root])
   const up = (focus = false) => {
     if (canParent) void visitPath(list?.parent ?? trail[trail.length - 2]?.path ?? '', 'up', focus)
   }
@@ -178,6 +188,7 @@ export function useExplorer(side: Side) {
   }
   return {
     label,
+    device,
     side,
     busy,
     visit,

@@ -3,6 +3,7 @@
 package remote
 
 import (
+	"bothside/internal/config"
 	"context"
 	"os"
 	"path/filepath"
@@ -72,8 +73,9 @@ func TestRunPassesScriptAndArgs(t *testing.T) {
 	}
 }
 
-func TestMacFolders(t *testing.T) {
-	s := fakeSSH(t)
+func TestRemoteFolders(t *testing.T) {
+	s := Files{SSH: fakeSSH(t)}
+	mac := config.Device{Method: "ssh", Alias: "mac"}
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "my 'odd' dir")
 	for _, d := range []string{"b folder", ".hidden", "A"} {
@@ -85,7 +87,7 @@ func TestMacFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	l, err := s.ListMacFolders(ctx, "mac", root)
+	l, err := s.List(ctx, mac, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,23 +102,23 @@ func TestMacFolders(t *testing.T) {
 		t.Errorf("隐藏标记或完整路径不对：%+v", l.Folders)
 	}
 
-	created, err := s.MakeMacFolder(ctx, "mac", root, "new one")
+	created, err := s.Mkdir(ctx, mac, root, "new one")
 	if err != nil || created != filepath.Join(root, "new one") {
 		t.Fatalf("新建文件夹：%q %v", created, err)
 	}
-	if exists, empty, err := s.MacFolderState(ctx, "mac", created); err != nil || !exists || !empty {
+	if exists, empty, err := s.FolderState(ctx, mac, created); err != nil || !exists || !empty {
 		t.Errorf("新文件夹应存在且为空：%v %v %v", exists, empty, err)
 	}
-	if exists, empty, _ := s.MacFolderState(ctx, "mac", root); !exists || empty {
+	if exists, empty, _ := s.FolderState(ctx, mac, root); !exists || empty {
 		t.Error("根目录应存在且不为空")
 	}
-	if exists, _, _ := s.MacFolderState(ctx, "mac", filepath.Join(root, "nope")); exists {
+	if exists, _, _ := s.FolderState(ctx, mac, filepath.Join(root, "nope")); exists {
 		t.Error("不存在的文件夹应返回不存在")
 	}
-	if _, err := s.ListMacFolders(ctx, "mac", filepath.Join(root, "nope")); err == nil {
+	if _, err := s.List(ctx, mac, filepath.Join(root, "nope")); err == nil {
 		t.Error("打开不存在的文件夹应报错")
 	}
-	if _, err := s.MakeMacFolder(ctx, "mac", root, "a/b"); err == nil {
+	if _, err := s.Mkdir(ctx, mac, root, "a/b"); err == nil {
 		t.Error("名称里有斜杠时应拒绝")
 	}
 }

@@ -51,6 +51,16 @@ func (s *Server) guard(remote bool, next http.Handler) http.Handler {
 	})
 }
 
+// 授权由真正接受请求的监听器决定，不能由请求参数或前端状态指定。
+func localOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if isRemote(r) {
+			writeError(w, http.StatusForbidden, "请在运行 bothside 的 Windows 本机上操作")
+			return
+		}
+		next(w, r)
+	}
+}
 func changesState(method string) bool {
 	return method != http.MethodGet && method != http.MethodHead
 }

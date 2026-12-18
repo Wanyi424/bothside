@@ -63,13 +63,14 @@ func (w *Wizard) checkWinToMac(ctx context.Context) StepState {
 	hosts := w.windowsSSHHosts()
 	return todo("需要配置 Windows 免密登录 Mac",
 		"bothside 会在这台 Windows 上生成一把专用密钥，用你输入的 Mac 登录密码登录一次，把密钥放到 Mac 上。密码只用这一次，不会保存。",
-		map[string]any{"defaultAlias": defaultMacAlias, "defaultAliasTaken": sshconf.HasAlias(hosts, defaultMacAlias)})
+		map[string]any{"host": cfg.Mac.TailscaleIP, "defaultAlias": defaultMacAlias, "defaultAliasTaken": sshconf.HasAlias(hosts, defaultMacAlias)})
 }
 
 func (w *Wizard) runWinToMac(ctx context.Context, input json.RawMessage) error {
 	var in struct {
-		Password string `json:"password"`
-		Alias    string `json:"alias"`
+		Password    string `json:"password"`
+		Fingerprint string `json:"fingerprint"`
+		Alias       string `json:"alias"`
 	}
 	if err := decode(input, &in); err != nil {
 		return err
@@ -87,69 +88,17 @@ func (w *Wizard) runWinToMac(ctx context.Context, input json.RawMessage) error {
 	if cfg.Mac.TailscaleIP == "" || cfg.Mac.User == "" {
 		return inputErr("请先完成「选择 Mac」")
 	}
-	user, err := w.System.User()
-	if err != nil {
+	d := config.Device{Alias: in.Alias, Host: cfg.Mac.TailscaleIP, Port: 22, User: cfg.Mac.User, Method: "tailscale"}
+	if err := w.PrepareHost(ctx, &d, in.Fingerprint, true, in.Password); err != nil {
 		return err
 	}
-	sshDir := filepath.Join(user.Home, ".ssh")
-	hosts := w.windowsSSHHosts()
-	if sshconf.HasAlias(hosts, in.Alias) {
-		if h, _ := findAlias(hosts, in.Alias); h.Target() != cfg.Mac.TailscaleIP {
-			return inputErr("Windows 的 SSH 配置里已经有名为 %s 的别名，指向别的地址。请换一个别名", in.Alias)
-		}
-	}
-
-	log := ops.From(ctx)
-
-	// 1. 准备密钥：已有就沿用，没有才生成。
-	log.Step("准备 Windows 上的专用密钥")
-	pub, err := ensureWindowsKey(ctx, sshDir, w.System, user.SID)
-	if err != nil {
-		return err
-	}
-
-	// 2. 用密码登录 Mac 一次，把公钥加进 Mac 的授权文件。
-	log.Step("用密码登录 Mac，把公钥加进 Mac 的授权文件")
-	hostKey, err := installKeyWithPassword(ctx, cfg.Mac.TailscaleIP, cfg.Mac.User, in.Password, pub)
-	if err != nil {
-		return err
-	}
-
-	// 3. 记录 Mac 的主机身份。Tailscale 已经确认了设备身份，所以直接信任（见 docs/design.md 第 18 节）。
-	log.Step("记录 Mac 的主机身份")
-	knownHosts := filepath.Join(sshDir, "known_hosts")
-	log.Log(ops.KindInfo, "Mac 的主机指纹："+ssh.FingerprintSHA256(hostKey)+"，记录到 "+knownHosts)
-	if err := trustHost(knownHosts, cfg.Mac.TailscaleIP, hostKey); err != nil {
-		return err
-	}
-
-	// 4. 在 Windows 的 SSH 配置末尾追加别名。
-	log.Step("在 Windows 的 SSH 配置末尾追加别名 " + in.Alias)
-	if sshconf.HasAlias(hosts, in.Alias) {
-		log.Log(ops.KindInfo, "已经有这个别名并且指向这台 Mac，不再追加")
-	} else {
-		block := sshconf.Block("Windows → Mac", in.Alias,
-			sshconf.Option{Key: "HostName", Value: cfg.Mac.TailscaleIP},
-			sshconf.Option{Key: "User", Value: cfg.Mac.User},
-			sshconf.Option{Key: "IdentityFile", Value: "~/.ssh/" + macKeyName},
-			sshconf.Option{Key: "IdentitiesOnly", Value: "yes"},
-			sshconf.Option{Key: "BatchMode", Value: "yes"},
-		)
-		log.Log(ops.KindInfo, "追加到 "+filepath.Join(sshDir, "config")+"：")
-		log.Log(ops.KindInput, block)
-		if err := appendFile(filepath.Join(sshDir, "config"), block); err != nil {
-			return fmt.Errorf("写入 Windows 的 SSH 配置失败：%w", err)
-		}
-	}
-
-	// 5. 用 Windows 自带的 ssh 测试一次。
-	log.Step("测试免密登录")
+	ops.From(ctx).Step("测试免密登录")
 	if err := w.SSH.Ping(ctx, in.Alias); err != nil {
 		return fmt.Errorf("配置完成，但测试登录失败：%w", err)
 	}
 	return w.Store.Update(func(c *config.Config) {
 		c.Mac.SSHAlias = in.Alias
-		c.Mac.HostKeyFingerprint = ssh.FingerprintSHA256(hostKey)
+		c.Mac.HostKeyFingerprint = d.Fingerprint
 	})
 }
 
@@ -205,11 +154,9 @@ func generateKey(comment string) (privPEM []byte, pub string, err error) {
 const authorizeScript = `mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && touch "$HOME/.ssh/authorized_keys" && chmod 600 "$HOME/.ssh/authorized_keys" || exit 3
 grep -qxF "$1" "$HOME/.ssh/authorized_keys" || printf '%s\n' "$1" >> "$HOME/.ssh/authorized_keys"`
 
-// installKeyWithPassword 用密码登录 Mac，把公钥加进授权文件，返回 Mac 的主机密钥。
-func installKeyWithPassword(ctx context.Context, ip, user, password, pub string) (ssh.PublicKey, error) {
+// 主机身份在密码认证前验证。密码只用于这次 SSH 握手，不写入配置和操作日志。
+func installKeyWithPassword(ctx context.Context, addr, user, password, pub string, expected ssh.PublicKey) error {
 	log := ops.From(ctx)
-	log.Log(ops.KindCommand, fmt.Sprintf("（bothside 内置 SSH）以 %s 身份登录 %s:22，使用你输入的密码（不会显示，也不会保存）", user, ip))
-	var hostKey ssh.PublicKey
 	answer := func(_, _ string, questions []string, _ []bool) ([]string, error) {
 		answers := make([]string, len(questions))
 		for i := range answers {
@@ -218,35 +165,32 @@ func installKeyWithPassword(ctx context.Context, ip, user, password, pub string)
 		return answers, nil
 	}
 	cfg := &ssh.ClientConfig{
-		User: user,
-		Auth: []ssh.AuthMethod{ssh.Password(password), ssh.KeyboardInteractive(answer)},
-		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			hostKey = key
-			return nil
-		},
-		Timeout: 10 * time.Second,
+		User:            user,
+		Auth:            []ssh.AuthMethod{ssh.Password(password), ssh.KeyboardInteractive(answer)},
+		HostKeyCallback: ssh.FixedHostKey(expected),
+		Timeout:         10 * time.Second,
 	}
-	client, err := dialSSH(ctx, net.JoinHostPort(ip, "22"), cfg)
+	client, err := dialSSH(ctx, addr, cfg)
 	if err != nil {
 		if strings.Contains(err.Error(), "unable to authenticate") {
-			return nil, inputErr("登录 Mac 失败：用户名或密码不正确（原始信息：%v）", err)
+			return inputErr("登录失败，请核对用户名和密码")
 		}
-		return nil, fmt.Errorf("连接 Mac 失败：%w", err)
+		return fmt.Errorf("SSH 连接失败：%w", err)
 	}
 	defer client.Close()
 	sess, err := client.NewSession()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer sess.Close()
 	log.Log(ops.KindStdout, "登录成功")
-	log.Log(ops.KindCommand, "在 Mac 上执行（$1 是公钥 "+pub+"）：")
+	log.Log(ops.KindCommand, "安装本机公钥")
 	log.Log(ops.KindInput, authorizeScript)
 	if out, err := sess.CombinedOutput(remote.RemoteCommand(authorizeScript, pub)); err != nil {
-		return nil, fmt.Errorf("把密钥放到 Mac 上失败：%v：%s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("写入远端公钥失败：%v：%s", err, strings.TrimSpace(string(out)))
 	}
-	log.Log(ops.KindStdout, "公钥已在 Mac 的 ~/.ssh/authorized_keys 里")
-	return hostKey, nil
+	log.Log(ops.KindStdout, "公钥已写入远端 ~/.ssh/authorized_keys")
+	return nil
 }
 
 func dialSSH(ctx context.Context, addr string, cfg *ssh.ClientConfig) (*ssh.Client, error) {
@@ -255,6 +199,11 @@ func dialSSH(ctx context.Context, addr string, cfg *ssh.ClientConfig) (*ssh.Clie
 	if err != nil {
 		return nil, err
 	}
+	deadline := time.Now().Add(cfg.Timeout)
+	if t, ok := ctx.Deadline(); ok && t.Before(deadline) {
+		deadline = t
+	}
+	_ = conn.SetDeadline(deadline)
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
 		conn.Close()
@@ -263,50 +212,116 @@ func dialSSH(ctx context.Context, addr string, cfg *ssh.ClientConfig) (*ssh.Clie
 	return ssh.NewClient(c, chans, reqs), nil
 }
 
-// fetchHostKey 只做握手、不登录，取得对方的 ED25519 主机密钥。
+// fetchHostKey 在获取主机公钥后立即终止握手，不发送认证信息。
 func fetchHostKey(ctx context.Context, addr string) (ssh.PublicKey, error) {
-	ops.From(ctx).Log(ops.KindCommand, "（bothside 内置 SSH）与 "+addr+" 握手，读取 ED25519 主机密钥（不登录）")
 	var key ssh.PublicKey
-	cfg := &ssh.ClientConfig{
-		User:              "bothside",
-		HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
+	cfg := &ssh.ClientConfig{User: "bothside", Timeout: 10 * time.Second,
 		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {
 			key = k
-			return nil
-		},
-		Timeout: 8 * time.Second,
-	}
-	client, err := dialSSH(ctx, addr, cfg)
-	if client != nil {
-		client.Close()
-	}
+			return errors.New("已读取主机身份")
+		}}
+	_, err := dialSSH(ctx, addr, cfg)
 	if key == nil {
-		if err == nil {
-			err = errors.New("没有拿到主机密钥")
-		}
-		return nil, fmt.Errorf("无法读取 %s 的主机密钥：%w", addr, err)
+		return nil, fmt.Errorf("无法读取 %s 的主机指纹：%w", addr, err)
 	}
-	ops.From(ctx).Log(ops.KindStdout, "主机指纹："+ssh.FingerprintSHA256(key))
 	return key, nil
 }
 
-// trustHost 把主机密钥记进 known_hosts。已经记录过同样的密钥就跳过；记录的密钥不一样就报错，不覆盖。
-func trustHost(file, host string, key ssh.PublicKey) error {
+func HostFingerprint(ctx context.Context, host string, port uint16) (string, error) {
+	key, err := fetchHostKey(ctx, net.JoinHostPort(host, fmt.Sprint(port)))
+	if err != nil {
+		return "", err
+	}
+	return ssh.FingerprintSHA256(key), nil
+}
+
+func trustHost(file, addr string, key ssh.PublicKey) error {
 	if _, err := os.Stat(file); err == nil {
 		cb, err := knownhosts.New(file)
-		if err == nil {
-			err = cb(net.JoinHostPort(host, "22"), &net.TCPAddr{IP: net.ParseIP(host), Port: 22}, key)
-			var keyErr *knownhosts.KeyError
-			switch {
-			case err == nil:
-				return nil
-			case errors.As(err, &keyErr) && len(keyErr.Want) > 0:
-				return fmt.Errorf("Windows 上记录的 %s 的主机身份和现在的不一致。如果 Mac 重装过系统，"+
-					"请先从 %s 里删除 %s 的旧记录，再重试", host, file, host)
-			}
+		if err != nil {
+			return fmt.Errorf("无法读取主机身份记录：%w", err)
 		}
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return err
+		}
+		n, _ := net.LookupPort("tcp", port)
+		err = cb(addr, &net.TCPAddr{IP: net.ParseIP(host), Port: n}, key)
+		if err == nil {
+			return nil
+		}
+		var keyErr *knownhosts.KeyError
+		if !errors.As(err, &keyErr) || len(keyErr.Want) > 0 {
+			return fmt.Errorf("%s 的主机身份与已保存记录不一致，请核对 %s", addr, file)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
 	}
-	return appendFile(file, knownhosts.Line([]string{host}, key)+"\n")
+	return appendFile(file, knownhosts.Line([]string{addr}, key)+"\n")
+}
+
+func (w *Wizard) PrepareHost(ctx context.Context, d *config.Device, accepted string, authorize bool, password string) error {
+	if !remote.ValidHost(d.Host) || !remote.ValidUser(d.User) || d.Port == 0 {
+		return errors.New("请检查 SSH 主机、端口和用户名")
+	}
+	if accepted == "" {
+		return errors.New("请核对主机指纹")
+	}
+	addr := net.JoinHostPort(d.Host, fmt.Sprint(d.Port))
+	log := ops.From(ctx)
+	log.Step("核对 SSH 主机身份")
+	key, err := fetchHostKey(ctx, addr)
+	if err != nil {
+		return err
+	}
+	if ssh.FingerprintSHA256(key) != accepted {
+		return errors.New("主机指纹发生变化，请重新核对")
+	}
+	d.Fingerprint = accepted
+	u, err := w.System.User()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(u.Home, ".ssh")
+	if err := trustHost(filepath.Join(dir, "known_hosts"), addr, key); err != nil {
+		return err
+	}
+	if !authorize {
+		return nil
+	}
+	if d.Alias == "" {
+		d.Alias = "bothside-" + strings.TrimPrefix(d.ID, "host-")
+	}
+	if err := sshconf.CheckAlias(d.Alias); err != nil {
+		return err
+	}
+	hosts := w.windowsSSHHosts()
+	old, exists := findAlias(hosts, d.Alias)
+	if exists && !strings.EqualFold(old.Target(), d.Host) {
+		return fmt.Errorf("别名 %s 已指向其他主机", d.Alias)
+	}
+	log.Step("准备本机专用 SSH 密钥")
+	pub, err := ensureWindowsKey(ctx, dir, w.System, u.SID)
+	if err != nil {
+		return err
+	}
+	log.Step("通过一次性密码安装公钥")
+	if err := installKeyWithPassword(ctx, addr, d.User, password, pub, key); err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+	log.Step("追加 SSH 别名 " + d.Alias)
+	block := sshconf.Block("设备连接", d.Alias,
+		sshconf.Option{Key: "HostName", Value: d.Host},
+		sshconf.Option{Key: "Port", Value: fmt.Sprint(d.Port)},
+		sshconf.Option{Key: "User", Value: d.User},
+		sshconf.Option{Key: "IdentityFile", Value: "~/.ssh/" + macKeyName},
+		sshconf.Option{Key: "IdentitiesOnly", Value: "yes"},
+		sshconf.Option{Key: "BatchMode", Value: "yes"},
+		sshconf.Option{Key: "StrictHostKeyChecking", Value: "yes"})
+	return appendFile(filepath.Join(dir, "config"), block)
 }
 
 func (w *Wizard) recordFingerprint(ctx context.Context, cfg config.Config) {
@@ -444,6 +459,13 @@ func (w *Wizard) runMacToWin(ctx context.Context, input json.RawMessage) error {
 		return &InputError{Message: err.Error()}
 	}
 	cfg := w.Store.Get()
+	if err := w.configureMacAlias(ctx, cfg, in.Alias); err != nil {
+		return err
+	}
+	return w.Store.Update(func(c *config.Config) { c.Windows.MacSideAlias = in.Alias; c.Mac.ReverseDisabled = false })
+}
+
+func (w *Wizard) configureMacAlias(ctx context.Context, cfg config.Config, alias string) error {
 	if cfg.Mac.SSHAlias == "" || cfg.Windows.MacSideKey == "" || cfg.Windows.TailscaleIP == "" {
 		return inputErr("请先完成前面的步骤")
 	}
@@ -453,8 +475,8 @@ func (w *Wizard) runMacToWin(ctx context.Context, input json.RawMessage) error {
 	if err != nil {
 		return fmt.Errorf("读取 Mac 的 SSH 配置失败：%w", err)
 	}
-	if h, ok := findAlias(hosts, in.Alias); ok && h.Target() != cfg.Windows.TailscaleIP {
-		return inputErr("Mac 的 SSH 配置里已经有名为 %s 的别名，指向别的地址。请换一个别名", in.Alias)
+	if h, ok := findAlias(hosts, alias); ok && h.Target() != cfg.Windows.TailscaleIP {
+		return inputErr("Mac 的 SSH 配置里已经有名为 %s 的别名，指向别的地址。请换一个别名", alias)
 	}
 
 	// 1. 在 Mac 上记录这台 Windows 的主机身份（通过本机握手读取，不需要管理员权限）。
@@ -470,11 +492,11 @@ func (w *Wizard) runMacToWin(ctx context.Context, input json.RawMessage) error {
 	}
 
 	// 2. 在 Mac 的 SSH 配置末尾追加别名。
-	log.Step("在 Mac 的 SSH 配置末尾追加别名 " + in.Alias)
-	if sshconf.HasAlias(hosts, in.Alias) {
+	log.Step("在 Mac 的 SSH 配置末尾追加别名 " + alias)
+	if sshconf.HasAlias(hosts, alias) {
 		log.Log(ops.KindInfo, "已经有这个别名并且指向这台 Windows，不再追加")
 	} else {
-		block := sshconf.Block("Mac → Windows", in.Alias,
+		block := sshconf.Block("Mac → Windows", alias,
 			sshconf.Option{Key: "HostName", Value: cfg.Windows.TailscaleIP},
 			sshconf.Option{Key: "User", Value: cfg.Windows.User},
 			sshconf.Option{Key: "IdentityFile", Value: cfg.Windows.MacSideKey},
@@ -487,10 +509,10 @@ func (w *Wizard) runMacToWin(ctx context.Context, input json.RawMessage) error {
 
 	// 3. 测试反向登录。
 	log.Step("测试从 Mac 登录 Windows")
-	if err := w.SSH.PingFrom(ctx, cfg.Mac.SSHAlias, in.Alias); err != nil {
+	if err := w.SSH.PingFrom(ctx, cfg.Mac.SSHAlias, alias); err != nil {
 		return fmt.Errorf("配置完成，但测试登录失败：%w", err)
 	}
-	return w.Store.Update(func(c *config.Config) { c.Windows.MacSideAlias = in.Alias })
+	return nil
 }
 
 // ---- 读取两边的 SSH 配置 ----

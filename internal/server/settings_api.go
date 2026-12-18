@@ -16,21 +16,29 @@ import (
 
 func (s *Server) routeSettings(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
-	mux.HandleFunc("PUT /api/settings/port", s.handleSetPort)
-	mux.HandleFunc("PUT /api/settings/autostart", s.handleSetAutostart)
+	mux.HandleFunc("PUT /api/settings/port", localOnly(s.handleSetPort))
+	mux.HandleFunc("PUT /api/settings/autostart", localOnly(s.handleSetAutostart))
 	mux.HandleFunc("PUT /api/settings/default-shell", s.handleSetDefaultShell)
 	mux.HandleFunc("POST /api/settings/open-logs", s.handleOpenLogs)
+	mux.HandleFunc("PUT /api/settings/remote", localOnly(s.handlePanelAccess))
+	mux.HandleFunc("PUT /api/settings/background", localOnly(s.handleBackground))
+	mux.HandleFunc("POST /api/exit", localOnly(s.handleExit))
 }
 
 type settingsResponse struct {
-	Mac          config.Mac     `json:"mac"`
-	Windows      config.Windows `json:"windows"`
-	Port         int            `json:"port"`
-	RunningPort  int            `json:"runningPort"`
-	Autostart    bool           `json:"autostart"`
-	DefaultShell string         `json:"defaultShell"`
-	ConfigFile   string         `json:"configFile"`
-	LogDir       string         `json:"logDir"`
+	Devices       []deviceView   `json:"devices"`
+	Tailscale     bool           `json:"tailscale"`
+	KeepRunning   bool           `json:"keepRunning"`
+	WaitForSync   bool           `json:"waitForSync"`
+	RemoteEnabled bool           `json:"remoteEnabled"`
+	Mac           config.Mac     `json:"mac"`
+	Windows       config.Windows `json:"windows"`
+	Port          int            `json:"port"`
+	RunningPort   int            `json:"runningPort"`
+	Autostart     bool           `json:"autostart"`
+	DefaultShell  string         `json:"defaultShell"`
+	ConfigFile    string         `json:"configFile"`
+	LogDir        string         `json:"logDir"`
 	// WindowsSSH 是这台 Windows 的 SSH 服务和防火墙的现状，连接页显示。
 	WindowsSSH *wizard.WindowsSSHData `json:"windowsSsh,omitempty"`
 	ExePath    string                 `json:"exePath,omitempty"`
@@ -39,22 +47,31 @@ type settingsResponse struct {
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	cfg := s.opts.Store.Get()
 	resp := settingsResponse{
-		Mac:         cfg.Mac,
-		Windows:     cfg.Windows,
-		Port:        cfg.Panel.Port,
-		RunningPort: s.port,
-		ConfigFile:  s.opts.ConfigFile,
-		LogDir:      s.opts.LogDir,
+		Devices:       s.deviceViews(cfg),
+		KeepRunning:   !cfg.StopOnExit,
+		WaitForSync:   cfg.WaitForSync,
+		RemoteEnabled: !cfg.Panel.RemoteDisabled && cfg.Panel.PasswordHash != "",
+		Mac:           cfg.Mac,
+		Windows:       cfg.Windows,
+		Port:          cfg.Panel.Port,
+		RunningPort:   s.port,
+		ConfigFile:    s.opts.ConfigFile,
+		LogDir:        s.opts.LogDir,
+	}
+	if s.opts.TailscaleIP != nil {
+		_, resp.Tailscale = s.opts.TailscaleIP()
 	}
 	if s.opts.System != nil {
 		resp.Autostart, _ = s.opts.System.Autostart()
 		resp.DefaultShell = s.opts.System.DefaultShell()
 	}
 	if s.opts.Wizard != nil {
+		resp.ExePath = s.opts.Wizard.Exe
+	}
+	if s.opts.Wizard != nil && cfg.Mac.SSHAlias != "" {
 		if d, err := s.opts.Wizard.LocalStatus(r.Context()); err == nil {
 			resp.WindowsSSH = &d
 		}
-		resp.ExePath = s.opts.Wizard.Exe
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

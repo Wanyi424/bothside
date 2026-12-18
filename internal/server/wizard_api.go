@@ -11,8 +11,8 @@ import (
 
 func (s *Server) routeWizard(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/wizard", s.handleWizardState)
-	mux.HandleFunc("POST /api/wizard/check", s.handleWizardCheck)
-	mux.HandleFunc("POST /api/wizard/{step}/run", s.handleWizardRun)
+	mux.HandleFunc("POST /api/wizard/check", localOnly(s.handleWizardCheck))
+	mux.HandleFunc("POST /api/wizard/{step}/run", localOnly(s.handleWizardRun))
 }
 
 func (s *Server) wizardOrError(w http.ResponseWriter) *wizard.Wizard {

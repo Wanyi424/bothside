@@ -53,7 +53,7 @@ func Running() bool {
 // Install 把 payload 里的文件装到安装位置，创建开始菜单快捷方式和卸载信息，然后启动 bothside。
 func Install(payload fs.FS, version string) error {
 	dir := Dir()
-	if !winsys.Confirm(title, fmt.Sprintf("将安装 bothside %s 到：\n%s\n\n安装后会自动打开控制面板，第一次使用会进入新手向导。\n\n是否继续？", version, dir)) {
+	if !winsys.Confirm(title, fmt.Sprintf("将安装 bothside %s 到：\n%s\n\n安装后会自动打开控制面板，可直接选择目录创建同步。\n\n是否继续？", version, dir)) {
 		return nil
 	}
 	if Running() {
@@ -141,7 +141,7 @@ $s = (New-Object -ComObject WScript.Shell).CreateShortcut(%s)
 $s.TargetPath = %s
 $s.WorkingDirectory = %s
 $s.IconLocation = %s
-$s.Description = 'bothside：在 Windows 和 Mac 之间同步文件夹'
+$s.Description = 'bothside：管理 Mutagen 文件同步'
 $s.Save()`, winsys.PSQuote(shortcutPath()), winsys.PSQuote(exe), winsys.PSQuote(filepath.Dir(exe)), winsys.PSQuote(ico)))
 	return err
 }

@@ -3,6 +3,7 @@ import type { WizardStep } from '../../api'
 import { Button, Platform, Segments, Switch } from '../../ui/controls'
 import { KeyRound, ShieldCheck, Zap } from 'lucide-react'
 import { PasswordForm } from '../PasswordForm'
+import { HostIdentity } from '../HostIdentity'
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -139,6 +140,8 @@ function MacStep(props: StepProps) {
 function WinToMacStep({ step, run, busy }: StepProps) {
   const [alias, setAlias] = useState<string>((step.data?.defaultAlias as string) ?? 'bothside-mac')
   const [password, setPassword] = useState('')
+  const [fingerprint, accept] = useState('')
+  const host = String(step.data?.host || '')
   if (step.status !== 'todo') return null
   return (
     <div className="form-block">
@@ -160,12 +163,16 @@ function WinToMacStep({ step, run, busy }: StepProps) {
           <input className="input mono" value={alias} onChange={(e) => setAlias(e.target.value)} />
         </Field>
       </div>
+      <HostIdentity key={host} host={host} port={22} value={fingerprint} accept={accept} />
       <div className="form-block__actions">
         <Button
           kind="primary"
           icon={KeyRound}
-          disabled={busy || !password || !alias}
-          onClick={() => run({ alias, password })}
+          disabled={busy || !password || !alias || !fingerprint}
+          onClick={() => {
+            setPassword('')
+            void run({ alias, password, fingerprint })
+          }}
         >
           配置免密登录
         </Button>

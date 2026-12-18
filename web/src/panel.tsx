@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CircleCheck, CircleAlert, X } from 'lucide-react'
 import { Button, Dialog, IconButton } from './ui/controls'
 import { type OpSummary, type Started, type SessionInfo } from './api'
 import { useSessions, useSettings, useOverview, sessionsData, settingsData, overviewData } from './data'
+import { visibleDevices } from './endpoints'
 import { noteOpStarted, onOpFinished, useLive } from './live'
 import { useTheme, useResolvedTheme, setTheme, type ThemePref } from './theme'
 export { errorText } from './api'
@@ -11,6 +12,10 @@ export type Theme = ThemePref
 function usePanelData(session: SessionInfo, refresh: () => Promise<void>) {
   const sessions = useSessions()
   const settings = useSettings()
+  const resolved = useMemo(
+    () => settings.data && { ...settings.data, devices: visibleDevices(settings.data.devices, sessions.data ?? []) },
+    [settings.data, sessions.data],
+  )
   const overview = useOverview()
   const { ops } = useLive()
   const testing = !!overview.data?.checking || !!ops?.some((op) => op.kind === 'check' && op.status === 'running')
@@ -26,7 +31,7 @@ function usePanelData(session: SessionInfo, refresh: () => Promise<void>) {
     files: sessions.files,
     syncError: sessions.error,
     loading: sessions.loading,
-    settings: settings.data,
+    settings: resolved,
     settingsError: settings.error,
     overview: overview.data,
     overviewError: overview.error,
@@ -136,7 +141,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
         if (opts.kind === 'check' || opts.kind === 'settings') void settingsData.reload()
         if (opts.kind === 'daemon' || opts.kind === 'check') void overviewData.reload()
         opts.onFinish?.(op)
-        if (!document.querySelector('.journal[open], .composer[open]')) {
+        if (!document.querySelector('.journal[open], .composer[open], .device-editor[open]')) {
           const failed = op.status !== 'succeeded'
           notify(failed ? op.error || op.title + '未完成' : op.title + '已完成', failed, op.id)
         }

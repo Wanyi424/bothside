@@ -215,7 +215,11 @@ function Journal({ initial, remember, jump }: BoardProps) {
   }
   const retry = async () => {
     try {
-      const opId = await run(api.testConnection, { kind: 'check', title: '测试连接', quiet: true })
+      const opId = await run(() => api.testConnection(current?.op?.deviceId ?? ''), {
+        kind: 'check',
+        title: '测试连接',
+        quiet: true,
+      })
       setFailure('')
       reset()
       direction(-1)

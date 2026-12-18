@@ -120,6 +120,9 @@ func Check(ctx context.Context, d Deps, report Progress) Overview {
 
 func checkSSH(ctx context.Context, d Deps, cfg config.Config, o *Overview, next func()) {
 	mac, win := cfg.Mac.SSHAlias, cfg.Windows.MacSideAlias
+	if cfg.Mac.ReverseDisabled {
+		win = ""
+	}
 	ok := Item{State: "ok", Text: "可以免密登录", Detail: "SSH 别名：" + mac}
 	// 单独限制 SSH 的等待时间，给本地同步服务检查留出时间。
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -181,6 +184,9 @@ func checkSync(ctx context.Context, d Deps, cfg config.Config) (Item, *sessions.
 }
 
 func checkDevices(ctx context.Context, d Deps, cfg config.Config) Item {
+	if cfg.Mac.TailscaleIP == "" || d.Tailscale == nil {
+		return Item{State: "unconfigured", Text: "未配置双机向导"}
+	}
 	st, err := d.Tailscale(ctx)
 	switch {
 	case errors.Is(err, tailscale.ErrNotInstalled):

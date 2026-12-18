@@ -1,111 +1,178 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 
-// PageScrollbar 是整个页面的滚动条。浏览器自带的滚动条占宽度：内容一会儿高于窗口、一会儿不够高时，
-// 它出现又消失，整页宽度跟着变，看起来在抖。这里把自带的藏起来（见 base.css），换成浮在页面右边缘、
-// 不占宽度的细滚动条：平时隐藏，滚动或鼠标移到右边缘时出现；可以拖动，点轨道翻一页。
-const MIN_THUMB = 36
-const HIDE_AFTER = 900
+// 只给当前滚动或悬停的区域绘制滑块。滚轮、触摸、键盘仍由原滚动容器处理。
+const areas =
+  '.dialog-body,.menu,.dir-scroll,.rules-inner,.jr-sidebar,.jr-content,.jr-output,.jr-queue,.connection-list,.connection-panel,.pile,.composer.dialog.wide'
+const hitWidth = 14
+const inset = 4
+
+function bounds(el: HTMLElement) {
+  if (el === document.documentElement) return { top: 0, right: innerWidth }
+  const rect = el.getBoundingClientRect()
+  return { top: rect.top + el.clientTop, right: rect.left + el.clientLeft + el.clientWidth }
+}
+
+function edgeTarget(e: PointerEvent) {
+  if (e.pointerType === 'touch' || !(e.target instanceof Element)) return null
+  let el = e.target.closest<HTMLElement>(areas)
+  while (el) {
+    const { right, top } = bounds(el)
+    if (
+      e.clientX >= right - hitWidth &&
+      e.clientX <= right &&
+      e.clientY >= top &&
+      e.clientY < top + el.clientHeight &&
+      el.scrollHeight > el.clientHeight &&
+      /auto|scroll/.test(getComputedStyle(el).overflowY)
+    )
+      return el
+    el = el.parentElement?.closest<HTMLElement>(areas) ?? null
+  }
+  const root = document.documentElement
+  return e.clientX >= innerWidth - hitWidth &&
+    root.scrollHeight > innerHeight &&
+    !document.querySelector('dialog[open]')
+    ? root
+    : null
+}
 
 export function PageScrollbar() {
-  const [m, setM] = useState({ visible: false, top: 0, height: 0 })
-  const [active, setActive] = useState(false) // 正在滚动或悬停，显示出来
-  const [dragging, setDragging] = useState(false)
-  const track = useRef<HTMLDivElement>(null)
-  const hideTimer = useRef<number | undefined>(undefined)
-  const hovering = useRef(false)
-
   useEffect(() => {
-    const measure = () => {
-      const doc = document.documentElement
-      const view = window.innerHeight
-      const total = doc.scrollHeight
-      const trackH = track.current?.clientHeight ?? view
-      if (total <= view + 1) {
-        setM((p) => (p.visible ? { visible: false, top: 0, height: 0 } : p))
+    const bar = document.createElement('div')
+    bar.className = 'page-scrollbar'
+    bar.setAttribute('aria-hidden', 'true')
+    const thumb = document.createElement('div')
+    thumb.className = 'page-scrollbar__thumb'
+    bar.append(thumb)
+
+    let area: HTMLElement | null = null
+    let timer = 0
+    let drag: { pointer: number; y: number; start: number; ratio: number } | null = null
+
+    function hide() {
+      if (!drag && !bar.classList.contains('is-hovered')) {
+        bar.classList.remove('is-active')
+        observer.disconnect()
+        area = null
+      }
+    }
+    function fadeLater() {
+      clearTimeout(timer)
+      timer = window.setTimeout(hide, 900)
+    }
+    function measure() {
+      if (!area) return
+      const range = area.scrollHeight - area.clientHeight
+      const height = area.clientHeight - 2 * inset
+      if (!area.isConnected || range <= 0 || height <= 0) {
+        bar.classList.remove('is-hovered')
+        hide()
         return
       }
-      const height = Math.max(MIN_THUMB, (view / total) * trackH)
-      const top = (window.scrollY / (total - view)) * (trackH - height)
-      setM({ visible: true, top, height })
+      const { top, right } = bounds(area)
+      // dialog 进场时会平移和缩放，按弹窗自身坐标定位，避免重复计算偏移。
+      const dialog = bar.closest('dialog')
+      const box = dialog?.getBoundingClientRect()
+      const scale = dialog && box ? box.width / dialog.offsetWidth || 1 : 1
+      const size = Math.min(height, Math.max(36, (height * area.clientHeight) / area.scrollHeight))
+      const travel = height - size
+      const offset = Math.max(0, Math.min(travel, (area.scrollTop * travel) / range))
+      if (dialog && box) {
+        const rect = area.getBoundingClientRect()
+        bar.style.top =
+          (rect.top - box.top) / scale + area.clientTop - dialog.clientTop + dialog.scrollTop + inset + 'px'
+        bar.style.left =
+          (rect.left - box.left) / scale + area.clientLeft + area.clientWidth - dialog.clientLeft - hitWidth + 'px'
+      } else {
+        bar.style.top = top + inset + 'px'
+        bar.style.left = right - hitWidth + 'px'
+      }
+      bar.style.height = height + 'px'
+      thumb.style.height = size + 'px'
+      thumb.style.transform = 'translateY(' + offset + 'px)'
+      return { range, travel: travel * scale, y: top + (inset + offset) * scale, size: size * scale }
     }
-    const onScroll = () => {
-      measure()
-      setActive(true)
-      window.clearTimeout(hideTimer.current)
-      hideTimer.current = window.setTimeout(() => {
-        if (!hovering.current) setActive(false)
-      }, HIDE_AFTER)
+    const observer = new ResizeObserver(measure)
+    function show(el: HTMLElement) {
+      if (area !== el) {
+        observer.disconnect()
+        area = el
+        // 原生 dialog 在顶层，滑块也必须在该层中。
+        const parent = el.closest('dialog') ?? document.body
+        if (bar.parentElement !== parent) parent.append(bar)
+        bar.classList.toggle('dark-theme', el.matches('.jr-output'))
+        bar.classList.remove('is-hovered')
+        observer.observe(el)
+        if (el === document.documentElement) observer.observe(document.body)
+        else if (el.childElementCount === 1) observer.observe(el.firstElementChild!)
+      }
+      const metrics = measure()
+      if (metrics) bar.classList.add('is-active')
+      return metrics
     }
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(document.documentElement)
-    const root = document.getElementById('root')
-    if (root) ro.observe(root)
-    window.addEventListener('scroll', onScroll, { passive: true })
+    function scroll(e: Event) {
+      const el = e.target === document ? document.documentElement : e.target
+      if (!(el instanceof HTMLElement) || (el !== document.documentElement && !el.matches(areas))) return
+      if (drag && el !== area) return
+      if (el.scrollHeight > el.clientHeight && show(el)) fadeLater()
+    }
+    function leave() {
+      if (bar.classList.contains('is-hovered')) {
+        bar.classList.remove('is-hovered')
+        fadeLater()
+      }
+    }
+    function move(e: PointerEvent) {
+      if (drag && area) {
+        if (drag.pointer === e.pointerId) area.scrollTop = drag.start + (e.clientY - drag.y) * drag.ratio
+        return
+      }
+      const el = edgeTarget(e)
+      if (!el) return leave()
+      if (el === area && bar.classList.contains('is-hovered')) return
+      if (show(el)) bar.classList.add('is-hovered')
+    }
+    function down(e: PointerEvent) {
+      if (e.button !== 0 || drag) return
+      const el = edgeTarget(e)
+      if (!el) return
+      const m = show(el)
+      if (!m) return
+      e.preventDefault()
+      e.stopPropagation()
+      bar.setPointerCapture(e.pointerId)
+      if (e.clientY >= m.y && e.clientY <= m.y + m.size && m.travel > 0) {
+        drag = { pointer: e.pointerId, y: e.clientY, start: el.scrollTop, ratio: m.range / m.travel }
+        bar.classList.add('is-dragging')
+      } else {
+        el.scrollBy({
+          top: (e.clientY < m.y ? -1 : 1) * el.clientHeight * 0.9,
+          behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth',
+        })
+      }
+    }
+    function end() {
+      drag = null
+      bar.classList.remove('is-dragging', 'is-hovered')
+      fadeLater()
+    }
+    bar.addEventListener('lostpointercapture', end)
+    document.addEventListener('scroll', scroll, true)
+    document.addEventListener('pointermove', move, { passive: true })
+    document.addEventListener('pointerdown', down, true)
+    document.addEventListener('pointerleave', leave)
     window.addEventListener('resize', measure)
     return () => {
-      ro.disconnect()
-      window.removeEventListener('scroll', onScroll)
+      clearTimeout(timer)
+      observer.disconnect()
+      bar.removeEventListener('lostpointercapture', end)
+      bar.remove()
+      document.removeEventListener('scroll', scroll, true)
+      document.removeEventListener('pointermove', move)
+      document.removeEventListener('pointerdown', down, true)
+      document.removeEventListener('pointerleave', leave)
       window.removeEventListener('resize', measure)
-      window.clearTimeout(hideTimer.current)
     }
   }, [])
-
-  // 拖动滑块：按滑块移动的距离换算成页面滚动距离。
-  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    const startY = e.clientY
-    const startScroll = window.scrollY
-    const doc = document.documentElement
-    const trackH = track.current?.clientHeight ?? window.innerHeight
-    const ratio = (doc.scrollHeight - window.innerHeight) / Math.max(1, trackH - m.height)
-    setDragging(true)
-    const move = (ev: PointerEvent) => window.scrollTo({ top: startScroll + (ev.clientY - startY) * ratio })
-    const up = () => {
-      setDragging(false)
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
-  }
-
-  // 点轨道空白处：朝那个方向翻一页。
-  const pageJump = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const y = e.clientY - rect.top
-    const dir = y < m.top ? -1 : 1
-    window.scrollBy({
-      top: dir * window.innerHeight * 0.9,
-      behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth',
-    })
-  }
-
-  if (!m.visible) return null
-  return (
-    <div
-      ref={track}
-      className={`page-scrollbar ${active || dragging ? 'is-active' : ''} ${dragging ? 'is-dragging' : ''}`}
-      aria-hidden="true"
-      onMouseEnter={() => {
-        hovering.current = true
-        setActive(true)
-      }}
-      onMouseLeave={() => {
-        hovering.current = false
-        if (!dragging) setActive(false)
-      }}
-      onMouseDown={pageJump}
-    >
-      <div
-        className="page-scrollbar__thumb"
-        style={{ height: m.height, transform: `translateY(${m.top}px)` }}
-        onPointerDown={startDrag}
-        onMouseDown={(e) => e.stopPropagation()}
-      />
-    </div>
-  )
+  return null
 }

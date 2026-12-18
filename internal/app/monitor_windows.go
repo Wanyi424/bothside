@@ -10,24 +10,11 @@ import (
 
 	"bothside/internal/config"
 	"bothside/internal/mutagen"
-	"bothside/internal/remote"
 	"bothside/internal/server"
 	"bothside/internal/sessions"
 	"bothside/internal/tray"
 	"bothside/internal/winsys"
 )
-
-// folders 让共享目录模块检查两边的文件夹。
-type folders struct{ ssh *remote.SSH }
-
-func (folders) LocalFolderState(dir string) (bool, bool, error) { return remote.LocalFolderState(dir) }
-
-func (f folders) MacFolderState(ctx context.Context, host, dir string) (bool, bool, error) {
-	if f.ssh == nil {
-		return false, false, errors.New("找不到 ssh 程序，无法检查 Mac 上的文件夹")
-	}
-	return f.ssh.MacFolderState(ctx, host, dir)
-}
 
 type conflictKey struct{ session, path string }
 

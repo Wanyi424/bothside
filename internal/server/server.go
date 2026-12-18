@@ -22,6 +22,7 @@ import (
 	"bothside/internal/config"
 	"bothside/internal/health"
 	"bothside/internal/ops"
+	"bothside/internal/remote"
 	"bothside/internal/shares"
 	"bothside/internal/system"
 	"bothside/internal/wizard"
@@ -37,6 +38,7 @@ type Options struct {
 	Hostname string
 	// TailscaleIP 返回本机当前的 Tailscale 地址；Tailscale 未连接时返回 false。
 	TailscaleIP func() (netip.Addr, bool)
+	OpenLogin   func(string) error
 	Logger      *slog.Logger
 
 	// 以下组件在找不到 Mutagen 或 ssh 程序时为 nil，相关接口会返回说明。
@@ -47,8 +49,7 @@ type Options struct {
 	Shares *shares.Service
 	// Daemon 启动和停止 Mutagen 同步服务。
 	Daemon DaemonControl
-	// MacFS 浏览 Mac 上的文件夹。
-	MacFS MacFS
+	Files  remote.Files
 
 	// Health 检测整条链路的状态，手动测试时逐项报告结果。
 	Health func(ctx context.Context, lister SessionLister, report health.Progress) health.Overview
@@ -59,6 +60,7 @@ type Options struct {
 	// ConfigFile、LogDir 显示在设置页上。
 	ConfigFile string
 	LogDir     string
+	Quit       func()
 }
 
 // Server 是控制面板的网页服务。
@@ -69,6 +71,7 @@ type Server struct {
 	sessionCache *sessionCache
 	watch        sessionWatch
 
+	devices  deviceRegistry
 	overview overviewCache
 	hub      *hub
 
@@ -156,8 +159,13 @@ func (s *Server) Shutdown(ctx context.Context) {
 
 // syncRemote 让 Tailscale 地址上的服务和当前情况保持一致。
 func (s *Server) syncRemote() {
-	passwordSet := s.opts.Store.Get().Panel.PasswordHash != ""
-	ip, ok := s.opts.TailscaleIP()
+	panel := s.opts.Store.Get().Panel
+	passwordSet := !panel.RemoteDisabled && panel.PasswordHash != ""
+	var ip netip.Addr
+	var ok bool
+	if passwordSet && s.opts.TailscaleIP != nil {
+		ip, ok = s.opts.TailscaleIP()
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -200,7 +208,8 @@ type remoteStatus struct {
 }
 
 func (s *Server) remoteStatus() remoteStatus {
-	passwordSet := s.opts.Store.Get().Panel.PasswordHash != ""
+	panel := s.opts.Store.Get().Panel
+	passwordSet := !panel.RemoteDisabled && panel.PasswordHash != ""
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -234,12 +243,13 @@ func (s *Server) handler(remote bool) http.Handler {
 	mux.HandleFunc("GET /api/session", s.handleSession)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
-	mux.HandleFunc("PUT /api/settings/password", s.handleSetPassword)
+	mux.HandleFunc("PUT /api/settings/password", localOnly(s.handleSetPassword))
 	s.routeSessions(mux)
 	s.routeFS(mux)
 	s.routeOverview(mux)
 	s.routeSettings(mux)
 	s.routeWizard(mux)
+	s.routeDevices(mux)
 	s.routeOps(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "接口不存在")

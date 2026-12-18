@@ -5,6 +5,8 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
+  Cable,
+  Power,
   CircleAlert,
   CircleCheck,
   Copy as CopyGlyph,
@@ -17,14 +19,16 @@ import {
 } from 'lucide-react'
 import { api, type SessionView, type SessionSide } from '../api'
 import { useData, useUI, errorText } from '../panel'
-import { conflictCount, problemCount, shortPath, stats, shareStatus, displayName, shortMode, shareKey } from '../status'
+import { conflictCount, problemCount, stats, shareStatus, displayName, shortMode, shareKey } from '../status'
 import { formatCount, formatTime } from '../format'
 import { Button, Copy, Platform, copyText } from '../ui/controls'
 import { RuleFields, type Rules } from '../ui/Rules'
 import { useShareActions, ShareMenu, type Actions } from './shareActions'
 import { glide, spring } from './art'
 import { Matrix } from './Matrix'
-import { fullPath, platform, progress, transferKey } from '../transfers'
+import { goTo } from '../route'
+import { hostFor, displayPath } from '../endpoints'
+import { fullPath, progress, transferKey } from '../transfers'
 import { FileMark, Recent } from './FileFeed'
 
 function Volume({
@@ -39,6 +43,8 @@ function Volume({
   show?: () => void
 }) {
   const { settings } = useData()
+  const host = hostFor(settings?.devices ?? [], side.deviceId)
+  const name = side.label.startsWith('本机') || side.label.includes(' · ') ? side.label : host?.name || side.label
   const { notify } = useUI()
   const [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -57,8 +63,17 @@ function Volume({
   return (
     <div className={'volume ' + (right ? 'right' : 'left')}>
       <div className="os-label">
-        <Platform side={platform(side.label)} size={side.label === 'Mac' ? 17 : 15} />
-        {side.label}
+        <Platform side={side.os} size={side.os === 'mac' ? 17 : 15} />
+        <button
+          className="volume-host"
+          type="button"
+          aria-label={'查看连接 ' + name}
+          title={'查看 ' + name + ' 的连接详情'}
+          onClick={() => goTo({ page: 'connection', id: side.deviceId })}
+        >
+          <span className="ellipsis">{name}</span>
+          <ChevronRight size={13} />
+        </button>
         {show && (
           <button onClick={show} type="button" title="在资源管理器中打开" aria-label="在资源管理器中打开 Windows 目录">
             <FolderOpen size={15} />
@@ -73,7 +88,9 @@ function Volume({
           onClick={copy}
           title={side.path}
         >
-          <span>{shortPath(side.path, settings?.mac.user)}</span>
+          <span className="path-label">
+            <bdi dir="ltr">{host ? displayPath(side.path, host) : side.path}</bdi>
+          </span>
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.i
               key={copied ? 'done' : 'copy'}
@@ -94,14 +111,19 @@ function Volume({
 function PairPaths({ v, actions }: { v: SessionView; actions: Actions }) {
   const { session } = useData()
   const show = (side: SessionSide) =>
-    !session.remote && !v.missing && side.label === 'Windows' ? actions.folder : undefined
-  const Icon = v.missing
-    ? RotateCw
-    : actions.primary === 'resume'
-      ? Play
-      : v.mode.startsWith('one-way')
-        ? ArrowRight
-        : ArrowLeftRight
+    !session.remote && !v.missing && side.os === 'windows' ? () => actions.folder(side.path) : undefined
+  const Icon =
+    actions.primary === 'connect'
+      ? Cable
+      : actions.primary === 'start'
+        ? Power
+        : v.missing
+          ? RotateCw
+          : actions.primary === 'resume'
+            ? Play
+            : v.mode.startsWith('one-way')
+              ? ArrowRight
+              : ArrowLeftRight
   return (
     <div className="volumes">
       <Volume side={v.alpha} missing={v.missing} show={show(v.alpha)} />
@@ -113,7 +135,7 @@ function PairPaths({ v, actions }: { v: SessionView; actions: Actions }) {
         aria-label={actions.label}
         title={actions.label}
         onClick={actions.act}
-        disabled={actions.busy}
+        disabled={actions.busy || actions.readOnly}
       >
         <span className="link-track" />
         <span className="link-ink">
@@ -125,6 +147,30 @@ function PairPaths({ v, actions }: { v: SessionView; actions: Actions }) {
 }
 
 function Conflicts({ v }: { v: SessionView }) {
+  const { notify, run } = useUI()
+  const { session } = useData()
+  const [checking, setChecking] = useState(false)
+  const check = async () => {
+    setChecking(true)
+    try {
+      await run(() => api.waitForSync(v.id), {
+        kind: 'share',
+        title: '重新检查「' + displayName(v) + '」',
+        shareName: v.name,
+        onFinish: () => setChecking(false),
+      })
+    } catch (e) {
+      setChecking(false)
+      notify(errorText(e), true)
+    }
+  }
+  const open = async (path: string) => {
+    try {
+      await api.openWindowsFolder(path)
+    } catch (e) {
+      notify(errorText(e), true)
+    }
+  }
   const [index, setIndex] = useState<number | null>(0)
   return (
     <div className="conflicts">
@@ -150,7 +196,7 @@ function Conflicts({ v }: { v: SessionView }) {
                   const path = root ? side.path : fullPath(side.path, ch.path)
                   return (
                     <div key={j}>
-                      <Platform side={platform(side.label)} />
+                      <Platform side={side.os} />
                       <span>
                         {ch.side} · {ch.text}
                         {ch.path !== c.path && <code>{ch.path}</code>}
@@ -160,7 +206,39 @@ function Conflicts({ v }: { v: SessionView }) {
                   )
                 })}
               </div>
-              <p>请先备份，再把要保留的版本放到两端的同一路径。内容一致后，冲突会自动消失。</p>
+              <p>请先备份，再把合并后的文件放到两端的相同路径。</p>
+              <div className="conflict-actions">
+                {!session.remote &&
+                  [v.alpha, v.beta].map(
+                    (endpoint, slot) =>
+                      endpoint.deviceId === 'local' && (
+                        <button
+                          key={slot}
+                          type="button"
+                          className="conflict-action"
+                          onClick={() => open(endpoint.path)}
+                        >
+                          <FolderOpen size={15} />
+                          打开{v.alpha.deviceId === v.beta.deviceId ? (slot === 0 ? '左侧' : '右侧') : '本机'}目录
+                        </button>
+                      ),
+                  )}
+                <button
+                  type="button"
+                  className="conflict-action"
+                  disabled={
+                    checking ||
+                    v.paused ||
+                    v.missing ||
+                    !v.id ||
+                    (session.remote && (v.alpha.external || v.beta.external))
+                  }
+                  onClick={check}
+                >
+                  <RefreshCw size={14} className={checking ? 'spin' : ''} />
+                  {checking ? '检查中…' : '重新检查'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -238,12 +316,16 @@ function InfoTab({ v }: { v: SessionView }) {
   return (
     <dl className="facts metadata">
       <div>
-        <dt>共享名称</dt>
+        <dt>任务名称</dt>
         <dd>{displayName(v)}</dd>
       </div>
       <div>
         <dt>同步方式</dt>
         <dd>{v.modeText}</dd>
+      </div>
+      <div>
+        <dt>来源</dt>
+        <dd>{v.managed ? 'Bothside' : 'Mutagen 命令行'}</dd>
       </div>
       <div>
         <dt>创建时间</dt>
@@ -269,7 +351,7 @@ function InfoTab({ v }: { v: SessionView }) {
       </div>
       {[v.alpha, v.beta].map((side, i) => (
         <div key={i}>
-          <dt>{side.label}</dt>
+          <dt title={side.label}>{side.label}</dt>
           <dd>
             {v.missing ? '未运行' : side.connected ? '已连接' : '未连接'}
             {side.scanned && ' · ' + formatCount(side.directories) + ' 个文件夹 · ' + stats(side)}
@@ -285,13 +367,17 @@ function TransferButton({ actions }: { actions: Actions }) {
   const [hover, setHover] = useState(false)
   const Icon = actions.busy
     ? LoaderCircle
-    : action === 'recreate'
-      ? RotateCw
-      : action === 'resume'
-        ? Play
-        : action === 'pause'
-          ? Pause
-          : RefreshCw
+    : action === 'connect'
+      ? Cable
+      : action === 'start'
+        ? Power
+        : action === 'recreate'
+          ? RotateCw
+          : action === 'resume'
+            ? Play
+            : action === 'pause'
+              ? Pause
+              : RefreshCw
   return (
     <motion.button
       type="button"
@@ -300,7 +386,7 @@ function TransferButton({ actions }: { actions: Actions }) {
       onHoverStart={() => setHover(true)}
       onHoverEnd={() => setHover(false)}
       onClick={actions.act}
-      disabled={actions.busy}
+      disabled={actions.busy || actions.readOnly}
       animate={{ y: hover ? -2 : 0 }}
       transition={spring}
     >
@@ -343,7 +429,7 @@ export function Inspector({ v, draft, edit }: { v: SessionView; draft?: Rules; e
   const isPresent = useIsPresent()
   const [more, setMore] = useState(false)
   const issues = conflictCount(v) + problemCount(v)
-  const { files } = useData()
+  const { files, overview } = useData()
   const stage = progress(v)
   const rows = files.get(transferKey(v)) ?? []
   const actions = useShareActions(v)
@@ -433,7 +519,7 @@ export function Inspector({ v, draft, edit }: { v: SessionView; draft?: Rules; e
                 ? '手动创建的会话，接管后可以修改忽略规则。'
                 : '手动创建的会话 · ' + (v.adoptBlock || '仅可查看规则')}
             </span>
-            {v.adoptable && (
+            {v.adoptable && overview?.syncService.state === 'ok' && (
               <Button small onClick={actions.repair}>
                 接管
               </Button>

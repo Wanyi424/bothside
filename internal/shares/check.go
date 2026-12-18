@@ -43,6 +43,9 @@ var windowsAbs = regexp.MustCompile(`^[A-Za-z]:\\`)
 // CleanWindowsPath 统一 Windows 路径的写法：使用反斜杠，去掉末尾多余的反斜杠（磁盘根目录除外）。
 func CleanWindowsPath(p string) string {
 	p = strings.ReplaceAll(strings.TrimSpace(p), "/", `\`)
+	if windowsAbs.MatchString(p) {
+		return p[:2] + strings.ReplaceAll(path.Clean(strings.ReplaceAll(p[2:], `\`, "/")), "/", `\`)
+	}
 	for len(p) > 3 && strings.HasSuffix(p, `\`) {
 		p = strings.TrimSuffix(p, `\`)
 	}

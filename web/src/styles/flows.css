@@ -1,0 +1,452 @@
+/* 与新建同步的规则页一致，外框负责尺寸和居中，内页只处理内容的进退。 */
+.dialog[data-flow]:not(.composer) {
+  --pane-max: calc(100dvh - 66px);
+  width: min(516px, 100% - 32px);
+  max-height: calc(var(--pane-max) + 2px);
+  height: calc(var(--page-height, auto) + 2px);
+  border-radius: 24px;
+  transition:
+    width 0.42s var(--in),
+    height 0.42s var(--in),
+    background-color var(--quick);
+  overflow: hidden;
+}
+.dialog[data-flow='device'] {
+  width: min(490px, 100% - 32px);
+}
+.dialog[data-flow='editor'] {
+  width: min(540px, 100% - 32px);
+}
+.flow-page {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--pane-max);
+  min-height: 0;
+  flex: none;
+  position: relative;
+}
+.flow-page[data-page='compose'] {
+  height: 100%;
+  max-height: none;
+}
+.flow-page[inert] {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.flow-page:not([data-page='compose']) > .dialog-body {
+  width: 100%;
+  position: relative;
+  overflow-x: hidden;
+}
+.flow-page:not([data-page='compose']) > .dialog-head {
+  min-height: 72px;
+  flex: none;
+}
+.flow-page:not([data-page='compose']) > .dialog-foot {
+  margin-top: auto;
+  flex-shrink: 0;
+}
+.flow-page .compose-time {
+  color: var(--muted);
+}
+.flow-page:not([data-page='compose']) .dialog-body > div {
+  position: relative;
+}
+.flow-page .host-list {
+  margin-block: 1px;
+}
+.device-editor .host-caption {
+  margin-top: 11px;
+}
+.device-editor .host-form {
+  margin-block: 18px 6px;
+}
+.device-editor .host-list > button {
+  min-height: 66px;
+}
+.device-editor .host-list > button[aria-pressed='true'] {
+  background: color-mix(in oklab, var(--accent) 17%, var(--field));
+  color: var(--ink);
+}
+.device-editor .host-list > button[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  top: 15%;
+  bottom: 15%;
+  left: 0;
+  width: 3px;
+  background: var(--tint);
+  border-radius: 0 3px 3px 0;
+}
+.device-editor .host-list > button > span.pick-ring {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid var(--control-line);
+  transition:
+    background-color var(--quick),
+    border-color var(--quick);
+}
+.device-editor .host-list > button[aria-pressed='true'] > .pick-ring {
+  background: var(--tint);
+  color: var(--panel);
+  border-color: var(--tint);
+}
+.device-editor .pick-ring .lucide-check {
+  animation: pop-in 0.21s var(--in);
+}
+.device-editor .host-list > button:disabled {
+  color: var(--muted);
+  background: var(--field);
+}
+.device-editor .host-list > button:disabled span b {
+  font-weight: 500;
+}
+.device-editor .host-list > button > small {
+  color: var(--muted);
+}
+.device-editor .host-list > button:disabled > .platform {
+  opacity: 0.75;
+}
+
+/* 连接方式与远程系统采用同一套分段选择。 */
+.dialog .segments {
+  isolation: isolate;
+  position: relative;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--subtle);
+  gap: 2px;
+}
+.dialog .segments button {
+  position: relative;
+  isolation: isolate;
+  border-radius: 8px;
+  color: var(--muted);
+  transition: color 0.17s var(--in);
+}
+.dialog .segments button[aria-pressed='true'] {
+  box-shadow: none;
+  background: none;
+  color: var(--paper);
+  font-weight: 610;
+}
+.dialog .segments button:not([aria-pressed='true']):hover:enabled {
+  color: var(--ink);
+}
+.dialog .segment-selection {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  border-radius: 8px;
+  z-index: -1;
+  background: var(--ink);
+}
+.dialog .segments button:focus-visible {
+  outline: 2px solid var(--control-line);
+  outline-offset: 1px;
+}
+.dialog.device-editor .segments button {
+  height: 34px;
+  padding: 0 10px;
+  min-width: 0;
+}
+.dialog .segments button:active:enabled {
+  transform: none;
+}
+.dialog .segments button:disabled {
+  opacity: 0.73;
+}
+.device-editor .host-key .btn {
+  white-space: nowrap;
+}
+/* 文字菜单与圆形图标按钮独立，焦点、选中和悬停各有一个信号。 */
+.composer .dialog-head > button.mode-trigger {
+  position: relative;
+  border-radius: 9px;
+  box-shadow: none;
+  background: transparent;
+  border: 1px solid transparent;
+  min-height: 32px;
+  padding-inline: 10px 8px;
+  gap: 7px;
+}
+.composer .dialog-head > button.mode-trigger[aria-expanded='true'],
+.composer .dialog-head > button.mode-trigger:hover:enabled {
+  background: var(--field);
+  color: var(--ink);
+  border-color: var(--rail);
+  border-radius: 9px;
+}
+.composer .dialog-head > button.mode-trigger[aria-expanded='true'] .lucide {
+  color: var(--ink);
+}
+.composer .menu:is(.mode-menu, .device-menu) {
+  padding: 6px;
+  border-radius: 16px;
+}
+.composer .menu:is(.mode-menu, .device-menu) button {
+  border-radius: 10px;
+  padding: 11px 12px;
+}
+.composer .menu:is(.mode-menu, .device-menu) button > span {
+  flex: 1;
+}
+.composer .menu:is(.mode-menu, .device-menu) button span small {
+  font-weight: 460;
+  letter-spacing: 0;
+}
+.composer .menu:is(.mode-menu, .device-menu) button[aria-checked='true'] {
+  background: color-mix(in oklab, var(--accent) 17%, var(--popup));
+  color: var(--ink);
+}
+.composer .menu:is(.mode-menu, .device-menu) button[aria-checked='true'] > svg:first-child {
+  color: var(--ink);
+}
+.composer .menu:is(.mode-menu, .device-menu) button[aria-checked='true'] svg.accent {
+  width: 18px;
+  height: 18px;
+  stroke-width: 3.2;
+  color: var(--panel);
+  background: var(--tint);
+  padding: 2px;
+  border-radius: 50%;
+}
+.composer .menu:is(.mode-menu, .device-menu) button[aria-checked='true'] small {
+  color: color-mix(in srgb, var(--muted) 70%, var(--ink));
+}
+.composer .menu:is(.mode-menu, .device-menu) button[aria-checked='false'] small {
+  margin-right: 0;
+}
+.composer .menu:is(.mode-menu, .device-menu) button[aria-checked='false']:after {
+  content: '';
+  width: 18px;
+  flex: none;
+}
+.composer .menu:is(.mode-menu, .device-menu) button[aria-checked='true']:focus-visible {
+  outline-offset: -2px;
+}
+/* 路径展示与输入共用第二行，预留位置给焦点光晕及确认按钮。 */
+.composer .address .address-trigger {
+  --device-line: 36px;
+  --path-line: 37px;
+  display: grid;
+  grid-template-rows: var(--device-line) var(--path-line);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+  padding-block: 13px 12px;
+}
+.composer .address .pick-platform {
+  height: var(--device-line);
+  min-height: 0;
+}
+.path-slot {
+  position: relative;
+  min-width: 0;
+  height: var(--path-line);
+}
+.path-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.path-layer.is-input {
+  inset-inline: -4px -5px;
+}
+.composer .address .path-layer .chosen-path {
+  height: 100%;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.composer .address .path-layer .edit-location.icon-btn {
+  right: -4px;
+  top: 50%;
+  translate: 0 -50%;
+}
+.composer .address .path-layer .pick-edit {
+  position: relative;
+  inset: auto;
+  height: 100%;
+  flex: 1;
+  min-width: 0;
+}
+.composer .address .path-layer .pick-edit input {
+  padding-block: 0;
+}
+.composer .address[data-editing='true'] .path-layer .chosen-path {
+  visibility: visible;
+}
+.composer .address .address-trigger .pick-platform .endpoint-trigger {
+  min-height: 0;
+  height: var(--device-line);
+  max-height: var(--device-line);
+}
+.composer .address .pick-value {
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .composer .address .address-trigger {
+    --device-line: 31px;
+    --path-line: 35px;
+    gap: 9px;
+    padding-block: 10px;
+  }
+  .composer .address .path-layer .edit-location.icon-btn {
+    right: -3px;
+    top: 50%;
+  }
+}
+@media (max-width: 540px) {
+  .device-editor .segments button {
+    padding-inline: 4px;
+  }
+  .dialog.device-editor .segments button {
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  .flow-page:not([data-page='compose']) > .dialog-head {
+    min-height: 62px;
+  }
+  .dialog[data-flow]:not(.composer) {
+    --pane-max: calc(100dvh - 36px);
+    --panel-pad: 16px;
+  }
+  .composer .dialog-head > button.mode-trigger {
+    padding-inline: 6px 4px;
+    gap: 3px;
+  }
+}
+@media (max-width: 365px) {
+  .dialog.device-editor .segments button {
+    padding: 0 2px;
+  }
+}
+@media (max-height: 525px) {
+  .composer .address .address-trigger {
+    --device-line: 30px;
+    --path-line: 32px;
+    gap: 7px;
+    padding-block: 7px;
+  }
+  .dialog[data-flow] {
+    --pane-max: calc(100dvh - 18px);
+  }
+}
+
+.catalog-loading {
+  display: grid;
+}
+.catalog-loading i {
+  height: 71px;
+  display: block;
+  overflow: hidden;
+  position: relative;
+}
+.catalog-loading i + i {
+  border-top: 1px solid var(--line);
+}
+.catalog-loading i::before,
+.catalog-loading i::after {
+  position: absolute;
+  content: '';
+  background: var(--subtle);
+  height: 9px;
+  border-radius: 4px;
+  top: 19px;
+  left: 49px;
+  width: 26%;
+}
+.catalog-loading i::after {
+  top: 39px;
+  width: 45%;
+  height: 7px;
+}
+.compact-editor {
+  flex: none;
+  min-height: 0;
+  overflow: hidden;
+  padding-inline: 3px;
+  margin-inline: -3px;
+}
+.compact-editor .pick-edit {
+  height: 39px;
+  margin: 9px 0 3px;
+  gap: 7px;
+}
+.compact-editor input {
+  font-family: var(--mono);
+  font-size: 14px;
+}
+.composer .address .path-layer .pick-edit {
+  margin: 0;
+}
+.composer .menu.mode-menu {
+  width: min(303px, 100vw - 20px);
+}
+.composer .address .path-layer .chosen-path {
+  opacity: 1;
+}
+.composer .address .path-layer .chosen-path .pick-value {
+  max-width: 100%;
+}
+@media (max-width: 720px) {
+  .composer .address .chosen-path:has(.pick-indicator) {
+    gap: 5px;
+  }
+  .composer .address .chosen-path .pick-indicator {
+    margin-left: 0;
+    flex: none;
+  }
+  .composer .address .chosen-path .pick-value {
+    flex: 1;
+  }
+  .composer .merge-consent b {
+    display: block;
+    margin-bottom: 2px;
+  }
+  .composer .address[data-editing='true'] .chosen-path,
+  .composer .address[data-editing='true'] .edit-location {
+    color: var(--tint);
+  }
+  .composer .address[data-editing='true'] .edit-location {
+    background: var(--field);
+  }
+  .dialog.device-editor .host-list > button {
+    min-height: 66px;
+  }
+  .catalog-loading i {
+    height: 69px;
+  }
+}
+@media (max-width: 376px) {
+  .address .pick-platform .endpoint-trigger > .lucide {
+    display: none;
+  }
+  .address .pick-platform button.endpoint-trigger {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .address .pick-platform button.endpoint-trigger .endpoint-name {
+    font-size: 12px;
+  }
+}
+@media (max-width: 960px) and (min-width: 781px) {
+  .desk {
+    --work-height: clamp(504px, calc(100svh - 160px), 757px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog[data-flow] {
+    transition: none;
+  }
+}

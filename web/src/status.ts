@@ -30,6 +30,7 @@ export function connection(o: Overview | null) {
 }
 
 export function shareStatus(v: SessionView): { kind: StateKind; text: string } {
+  if (v.rawStatus === 'daemon-stopped') return { kind: 'pending', text: v.stateText }
   if (v.missing) return { kind: 'error', text: '会话缺失' }
   if (v.paused) return { kind: 'paused', text: '已暂停' }
   if (v.state === 'halted') return { kind: 'error', text: '同步中断' }
@@ -56,7 +57,7 @@ export const shortMode = (v: SessionView) =>
   ({
     '': '双向同步',
     'two-way-safe': '双向同步',
-    'two-way-resolved': '双向同步',
+    'two-way-resolved': '双向 · 左侧优先',
     'one-way-safe': '单向同步',
     'one-way-replica': '单向镜像',
     default: '双向同步',

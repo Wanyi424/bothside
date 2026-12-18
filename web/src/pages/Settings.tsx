@@ -10,11 +10,13 @@ import {
   Power,
   SlidersHorizontal,
   LogOut,
+  Server,
   type LucideIcon,
 } from 'lucide-react'
-import { api, type Shell, type Settings as Preferences } from '../api'
+import { api, EXIT_EVENT, type Shell, type Settings as Preferences } from '../api'
 import { settingsData } from '../data'
 import { useData, useUI, errorText } from '../panel'
+import { ConnectTailscale } from './DeviceEditor'
 import { Button, Copy, IconButton, Segments, Switch } from '../ui/controls'
 import { PasswordForm } from './PasswordForm'
 import { useThemeTransition } from './Header'
@@ -147,7 +149,7 @@ function Appearance() {
   )
 }
 
-type Area = 'files' | 'password' | 'connection'
+type Area = 'files' | 'password' | 'connection' | 'service' | 'access'
 type FoldProps = {
   icon: LucideIcon
   title: string
@@ -278,22 +280,25 @@ function Advanced({ s }: { s: Preferences }) {
   }
   return (
     <div className="remote-extra">
-      <div className="pref-control">
-        <span>登录 Windows 后使用</span>
-        <Segments<Shell>
-          label="命令行"
-          disabled={session.remote || ops.some((o) => o.kind === 'settings' && o.status === 'running')}
-          options={shells}
-          value={s.defaultShell === 'powershell' ? 'powershell' : 'cmd'}
-          onChange={shell}
-        />
-      </div>
+      {s.devices.some((d) => d.reverse) && (
+        <div className="pref-control">
+          <span>登录 Windows 后使用</span>
+          <Segments<Shell>
+            label="命令行"
+            disabled={session.remote || ops.some((o) => o.kind === 'settings' && o.status === 'running')}
+            options={shells}
+            value={s.defaultShell === 'powershell' ? 'powershell' : 'cmd'}
+            onChange={shell}
+          />
+        </div>
+      )}
       {session.remote && <small className="muted">请在 Windows 本机修改</small>}
       <div className="pref-control">
         <label htmlFor="prefs-port">控制面板端口</label>
         <div className="port-editor">
           <input
             id="prefs-port"
+            disabled={session.remote}
             className="input mono port-input"
             inputMode="numeric"
             spellCheck={false}
@@ -327,9 +332,118 @@ function Advanced({ s }: { s: Preferences }) {
   )
 }
 
+function Background({ s }: { s: Preferences }) {
+  const { overview, session, ops } = useData()
+  const { confirm, notify, run } = useUI()
+  const stopped = overview?.syncService.state !== 'ok'
+  const [pending, set] = useState(false)
+  const disabled = session.remote || pending || ops.some((o) => o.kind === 'daemon' && o.status === 'running')
+  const prefs = async (data: Partial<Pick<Preferences, 'keepRunning' | 'waitForSync'>>) => {
+    if (
+      data.keepRunning === false &&
+      !(await confirm({
+        title: '退出面板时停止全部同步？',
+        body: '退出 Bothside 将停止 Mutagen，包括命令行创建的会话。',
+        danger: true,
+        action: '确认更改',
+      }))
+    )
+      return
+    try {
+      set(true)
+      await api.preferences(data)
+      await settingsData.reload()
+    } catch (e) {
+      notify(errorText(e), true)
+    } finally {
+      set(false)
+    }
+  }
+  const toggle = async () => {
+    if (
+      !stopped &&
+      !(await confirm({
+        title: '停止同步服务？',
+        body: '包括命令行会话在内的所有同步任务都会停止，文件和配置都会保留。',
+        danger: true,
+        action: '停止服务',
+      }))
+    )
+      return
+    try {
+      set(true)
+      await run(stopped ? api.startDaemon : api.stopDaemon, {
+        kind: 'daemon',
+        title: stopped ? '启动同步服务' : '停止同步服务',
+      })
+    } catch (e) {
+      notify(errorText(e), true)
+    } finally {
+      set(false)
+    }
+  }
+  return (
+    <div className="remote-extra">
+      <div className="pref-control">
+        <span>退出面板后继续同步</span>
+        <Switch
+          label="退出面板后继续同步"
+          value={s.keepRunning}
+          disabled={disabled || session.remote}
+          onChange={(v) => prefs({ keepRunning: v })}
+        />
+      </div>
+      <div className="pref-control">
+        <span>等待本轮同步完成</span>
+        <Switch
+          label="等待本轮同步完成"
+          value={s.waitForSync}
+          disabled={disabled}
+          onChange={(v) => prefs({ waitForSync: v })}
+        />
+      </div>
+      {s.waitForSync && <small className="muted">「立即同步」改为「同步并等待」，完成后显示本轮检查结果。</small>}
+      <div className="pref-control">
+        <span>Mutagen 0.18.1</span>
+        <Button small disabled={disabled} onClick={toggle}>
+          {stopped ? '启动服务' : '停止服务'}
+        </Button>
+      </div>
+      {!session.remote && (
+        <Button
+          kind="text"
+          small
+          disabled={disabled}
+          icon={LogOut}
+          onClick={async () => {
+            try {
+              if (
+                !(await confirm({
+                  title: '退出 bothside？',
+                  body: s.keepRunning
+                    ? '控制面板将关闭，已运行的 Mutagen 服务会继续同步。'
+                    : '控制面板和 Mutagen 将一起停止，包括所有命令行同步会话。',
+                  action: '退出',
+                  danger: !s.keepRunning,
+                }))
+              )
+                return
+              await api.exit()
+              window.dispatchEvent(new CustomEvent(EXIT_EVENT, { detail: s.keepRunning }))
+            } catch (e) {
+              notify(errorText(e), true)
+            }
+          }}
+        >
+          退出面板
+        </Button>
+      )}
+    </div>
+  )
+}
 export function Settings() {
   const { notify } = useUI()
-  const { session, settings: s, settingsError, refresh } = useData()
+  const { session, settings: s, settingsError, refresh, overview } = useData()
   const [expanded, show] = useState<Area | null>(null)
   const [starting, setStarting] = useState(false)
   useEffect(() => {
@@ -347,6 +461,16 @@ export function Settings() {
       notify(errorText(e), true)
     } finally {
       setStarting(false)
+    }
+  }
+  const panel = async (enabled: boolean) => {
+    try {
+      await api.panelAccess(enabled)
+      await Promise.all([refresh(), settingsData.reload()])
+      show(null)
+      notify(enabled ? '已启用远程访问设置' : '已关闭远程访问')
+    } catch (e) {
+      notify(errorText(e), true)
     }
   }
   const logout = async () => {
@@ -378,8 +502,16 @@ export function Settings() {
             <div className="pref-row">
               <Power size={18} className="pref-icon" />
               <span className="pref-text">Windows 开机自启</span>
-              <Switch label="开机自启" value={s.autostart} onChange={start} disabled={starting} />
+              <Switch label="开机自启" value={s.autostart} onChange={start} disabled={starting || session.remote} />
             </div>
+            <Fold
+              title="同步服务"
+              icon={Server}
+              summary={overview?.syncService.state === 'ok' ? '运行中' : '已停止'}
+              {...fold('service')}
+            >
+              <Background s={s} />
+            </Fold>
             <Fold title="文件与日志" icon={FolderClosed} {...fold('files')}>
               <Files settings={s} />
             </Fold>
@@ -403,34 +535,75 @@ export function Settings() {
           </span>
         </h3>
         <div className="prefs-block">
-          <div className="pref-row pref-url">
-            <Link2 size={18} className="pref-icon" />
-            <span className="pref-text">访问地址</span>
-            {connected && access.url ? (
-              <Copy label="复制访问地址" value={access.url}>
-                <code>{access.url}</code>
-              </Copy>
-            ) : (
-              <span className="pref-summary">
-                {access?.error || (access?.state === 'waiting' ? '等待 Tailscale 连接' : '设置密码后开启')}
-              </span>
-            )}
-          </div>
-          <Fold title="访问密码" icon={KeyRound} summary={session.passwordSet ? '修改' : '设置'} {...fold('password')}>
-            <PasswordForm
-              passwordSet={session.passwordSet}
-              done={async () => {
-                show(null)
-                notify('访问密码已更新')
-                await refresh()
-              }}
-            />
-          </Fold>
+          {connected || access?.state === 'waiting' || access?.state === 'error' ? (
+            <div className="pref-row pref-url">
+              <Link2 size={18} className="pref-icon" />
+              <span className="pref-text">访问地址</span>
+              {connected && access.url ? (
+                <Copy label="复制访问地址" value={access.url}>
+                  <code>{access.url}</code>
+                </Copy>
+              ) : (
+                <span className="pref-summary">
+                  {access?.error || (access?.state === 'waiting' ? '等待 Tailscale 连接' : '设置密码后开启')}
+                </span>
+              )}
+            </div>
+          ) : null}
+          {session.remote || connected || (session.passwordSet && (s?.tailscale || s?.remoteEnabled)) ? (
+            <div className="pref-row">
+              <Power size={18} className="pref-icon" />
+              <span className="pref-text">通过 Tailscale 访问面板</span>
+              <Switch
+                label="通过 Tailscale 访问面板"
+                value={s?.remoteEnabled ?? connected}
+                onChange={panel}
+                disabled={session.remote}
+              />
+            </div>
+          ) : (
+            <Fold title="通过 Tailscale 访问面板" icon={Link2} summary="开启" {...fold('access')}>
+              {!s?.tailscale ? (
+                <ConnectTailscale
+                  changed={() => {
+                    void refresh()
+                    void settingsData.reload()
+                  }}
+                />
+              ) : (
+                <>
+                  <p className="muted small">设置访问密码后，可从同一 Tailscale 网络的设备登录。</p>
+                  <PasswordForm passwordSet={false} action="设置密码并开启" done={() => panel(true)} />
+                </>
+              )}
+            </Fold>
+          )}
+          {session.passwordSet && !session.remote && (
+            <Fold
+              title="访问密码"
+              icon={KeyRound}
+              summary={session.passwordSet ? '修改' : '设置'}
+              {...fold('password')}
+            >
+              <PasswordForm
+                passwordSet={session.passwordSet}
+                done={async () => {
+                  show(null)
+                  notify('访问密码已更新')
+                  await refresh()
+                }}
+              />
+            </Fold>
+          )}
           {s && (
             <Fold
-              title="命令行与端口"
+              title={s.devices.some((d) => d.reverse) ? '命令行与端口' : '面板端口'}
               icon={SlidersHorizontal}
-              summary={(s.defaultShell === 'powershell' ? 'PowerShell' : 'CMD') + ' · ' + s.port}
+              summary={
+                s.devices.some((d) => d.reverse)
+                  ? (s.defaultShell === 'powershell' ? 'PowerShell' : 'CMD') + ' · ' + s.port
+                  : String(s.port)
+              }
               {...fold('connection')}
             >
               <Advanced s={s} />

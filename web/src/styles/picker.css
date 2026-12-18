@@ -39,7 +39,7 @@
   font-size: var(--title-size);
   letter-spacing: 0;
 }
-.composer .dialog-head > .icon-btn {
+.composer .dialog-head > .icon-btn:not(.menu-trigger) {
   border-radius: 50%;
 }
 .pick-rule-trigger,
@@ -134,7 +134,7 @@
     black calc(var(--dial) / 2 + 7px)
   );
 }
-.address.mac {
+.address.target-right {
   --left: var(--notch);
   --right: var(--inset);
   mask-image: radial-gradient(
@@ -193,7 +193,7 @@
 .pick-platform .platform {
   color: var(--ink);
 }
-.address.mac .platform {
+.address.target-right .platform {
   margin-top: -2px;
 }
 .pick-host {
@@ -264,9 +264,6 @@
 .edit-location.icon-btn:hover {
   background: var(--panel);
 }
-.address[data-editing='true'] .chosen-path {
-  visibility: hidden;
-}
 .pair-knot {
   position: absolute;
   left: 50%;
@@ -303,7 +300,7 @@
 .address-pair[data-count='1'] .pair-knot::before {
   opacity: 1;
 }
-.address-pair[data-count='1']:has(.mac[data-picked='true']) .pair-knot::before {
+.address-pair[data-count='1']:has(.target-right[data-picked='true']) .pair-knot::before {
   clip-path: inset(0 0 0 50%);
 }
 .address-pair[data-linked='true'] .pair-knot {
@@ -324,12 +321,6 @@
 .pick-filter:focus-within {
   border-color: var(--tint);
   box-shadow: 0 0 0 2px var(--focus-halo);
-}
-.address .pick-edit {
-  position: absolute;
-  top: calc(50% - 2px);
-  left: calc(var(--left) - 5px);
-  right: calc(var(--right) - 6px);
 }
 .pick-edit input,
 .pick-filter input {
@@ -470,12 +461,9 @@
   min-height: 0;
   overflow: auto;
   position: relative;
-  scrollbar-width: thin;
-  scrollbar-color: var(--rail) transparent;
   overscroll-behavior: contain;
   scroll-padding: 6px;
   outline: none;
-  padding-right: 3px;
 }
 .dir-item {
   width: 100%;
@@ -666,6 +654,7 @@
   color: var(--warn-ink);
 }
 .merge-consent b {
+  margin-right: 10px;
   font-weight: 620;
   color: var(--orange-12);
 }
@@ -910,7 +899,7 @@
     --path-radius: 13px;
     mask-image: radial-gradient(circle at calc(100% + 4px) center, transparent 19px, black 20px);
   }
-  .address.mac {
+  .address.target-right {
     mask-image: radial-gradient(circle at -4px center, transparent 19px, black 20px);
   }
   .address-trigger {
@@ -1025,20 +1014,6 @@
     width: 32px;
     height: 32px;
   }
-  .address-pair:has([data-editing='true']) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .address-pair:has([data-editing='true']) .address:not([data-editing='true']),
-  .address-pair:has([data-editing='true']) .pair-knot {
-    display: none;
-  }
-  .address[data-editing='true'] {
-    mask-image: none;
-    --notch: 14px;
-  }
-  .address[data-editing='true'] .pick-edit {
-    top: calc(50% - 5px);
-  }
   .merge-consent {
     align-items: flex-start;
     padding: 10px 12px;
@@ -1130,9 +1105,6 @@
     min-height: 72px;
     gap: 6px;
     padding-block: 8px;
-  }
-  .address .pick-edit {
-    top: calc(50% - 4px);
   }
   .compose-bottom {
     padding-block: 9px;
@@ -1277,7 +1249,7 @@
   .pick-name-field {
     max-width: none;
   }
-  .address.mac .pick-host {
+  .address.target-right .pick-host {
     display: none;
   }
 }
@@ -1289,9 +1261,6 @@
   }
   .address .chosen-path {
     height: 32px;
-  }
-  .address .pick-edit {
-    top: calc(50% - 7px);
   }
   .composer.dialog.wide {
     overflow-y: auto;

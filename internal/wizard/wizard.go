@@ -450,9 +450,19 @@ func (w *Wizard) runMac(ctx context.Context, input json.RawMessage) error {
 	if !ok || peer.OS != "macOS" {
 		return inputErr("Tailscale 网络里没有地址为 %s 的 Mac", in.IP)
 	}
+	current := w.Store.Get()
+	if current.Mac.SSHAlias != "" && (current.Mac.TailscaleIP != in.IP || current.Mac.User != in.User) {
+		for _, share := range current.Shares {
+			a, b := share.Locations()
+			if a.DeviceID == config.LegacyMacID || b.DeviceID == config.LegacyMacID {
+				return inputErr("当前 Mac 仍被任务使用。要连接另一台设备，请从「管理连接」添加。")
+			}
+		}
+	}
 	ops.From(ctx).Step("保存选择")
 	return w.Store.Update(func(c *config.Config) {
-		if c.Mac.TailscaleIP != in.IP {
+		if c.Mac.TailscaleIP != in.IP || c.Mac.User != in.User {
+			c.Mac = config.Mac{}
 			// 换了一台 Mac：之前的 SSH 配置都不再适用。
 			c.Mac.SSHAlias, c.Mac.HostKeyFingerprint = "", ""
 			c.Windows.MacSideAlias, c.Windows.MacSideKey = "", ""

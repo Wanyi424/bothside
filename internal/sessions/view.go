@@ -4,6 +4,7 @@ package sessions
 
 import (
 	"fmt"
+	"strings"
 
 	"bothside/internal/config"
 	"bothside/internal/mutagen"
@@ -48,10 +49,15 @@ type View struct {
 
 // Side 是会话的一端。
 type Side struct {
+	DeviceID string `json:"deviceId"`
+	OS       string `json:"os"`
+	External bool   `json:"external,omitempty"`
 	// Label 是给用户看的名称：本机显示 Windows，通过 SSH 连接的显示 Mac。
 	Label       string   `json:"label"`
 	Path        string   `json:"path"`
 	Host        string   `json:"host,omitempty"`
+	User        string   `json:"user,omitempty"`
+	Port        uint16   `json:"port,omitempty"`
 	Connected   bool     `json:"connected"`
 	Scanned     bool     `json:"scanned"`
 	Files       uint64   `json:"files"`
@@ -109,16 +115,18 @@ func Views(list []mutagen.Session, cfg config.Config) []View {
 
 func missingView(share config.Share, cfg config.Config) View {
 	vcs := share.IgnoreVCS
+	a, b := share.Locations()
+	alpha, beta := storedSide(a, cfg), storedSide(b, cfg)
+	distinguish(&alpha, &beta)
 	return View{
-		Name:          share.Name,
-		Managed:       true,
-		Mode:          share.SyncMode(),
-		ModeText:      modeText(share.SyncMode(), "Windows", "Mac"),
-		State:         "missing",
-		StateText:     "未运行",
-		StateHint:     "配置文件里有这个共享目录，但 Mutagen 里找不到对应的同步会话。可以点\"重新创建\"。",
-		Alpha:         Side{Label: "Windows", Path: share.WindowsPath},
-		Beta:          Side{Label: "Mac", Path: share.MacPath, Host: cfg.Mac.SSHAlias},
+		Name:      share.Name,
+		Managed:   true,
+		Mode:      share.SyncMode(),
+		ModeText:  modeText(share.SyncMode(), alpha.Label, beta.Label),
+		State:     "missing",
+		StateText: "未运行",
+		StateHint: "配置文件里有这个共享目录，但 Mutagen 里找不到对应的同步会话。可以点\"重新创建\"。",
+		Alpha:     alpha, Beta: beta,
 		Conflicts:     []ConflictView{},
 		Problems:      []ProblemView{},
 		Ignores:       append([]string{}, share.Ignores...),
@@ -136,7 +144,8 @@ func vcsPointer(ignore bool) *bool {
 }
 
 func view(s mutagen.Session, cfg config.Config) View {
-	alpha, beta := side(s.Alpha), side(s.Beta)
+	alpha, beta := side(s.Alpha, cfg), side(s.Beta, cfg)
+	distinguish(&alpha, &beta)
 	problems := len(s.Alpha.ScanProblems) + len(s.Alpha.TransitionProblems) +
 		len(s.Beta.ScanProblems) + len(s.Beta.TransitionProblems)
 	v := View{
@@ -195,11 +204,41 @@ func view(s mutagen.Session, cfg config.Config) View {
 	return v
 }
 
-func side(e mutagen.Endpoint) Side {
+func storedSide(loc config.Location, cfg config.Config) Side {
+	d, ok := cfg.Device(loc.DeviceID)
+	if !ok {
+		return Side{DeviceID: loc.DeviceID, Path: loc.Path, Label: "未知设备", OS: "linux", External: true}
+	}
+	return Side{DeviceID: d.ID, OS: d.OS, Label: d.Name, Host: d.Alias, Path: loc.Path}
+}
+func distinguish(a, b *Side) {
+	if a.DeviceID != b.DeviceID && a.Label != b.Label {
+		return
+	}
+	if a.OS == "windows" && b.OS == "windows" && len(a.Path) >= 2 && len(b.Path) >= 2 && !strings.EqualFold(a.Path[:2], b.Path[:2]) {
+		a.Label = "本机 " + strings.ToUpper(a.Path[:2])
+		b.Label = "本机 " + strings.ToUpper(b.Path[:2])
+		return
+	}
+	a.Label += " · 左侧"
+	b.Label += " · 右侧"
+}
+
+func side(e mutagen.Endpoint, cfg config.Config) Side {
+	d, ok := Resolve(e, cfg)
+	if !ok {
+		d = config.Device{ID: "external:" + e.Protocol + ":" + remoteAddress(e), Name: remoteAddress(e), OS: "ssh"}
+		if e.Protocol == "docker" {
+			d.OS = "docker"
+		}
+		if d.Name == "" {
+			d.Name = e.Protocol
+		}
+	}
 	s := Side{
-		Label:       sideLabel(e.Protocol),
-		Path:        e.Path,
-		Host:        e.Host,
+		DeviceID: d.ID, OS: d.OS, External: !ok, Label: d.Name, Path: e.Path,
+		Host: e.Host,
+		User: e.User, Port: e.Port,
 		Connected:   e.Connected,
 		Scanned:     e.Scanned,
 		Files:       e.Files,
@@ -215,19 +254,6 @@ func side(e mutagen.Endpoint) Side {
 	return s
 }
 
-// sideLabel：bothside 只连接一台 Windows 和一台 Mac，本机就是 Windows，通过 SSH 连接的就是 Mac。
-func sideLabel(protocol string) string {
-	switch protocol {
-	case "local":
-		return "Windows"
-	case "ssh":
-		return "Mac"
-	default:
-		return protocol
-	}
-}
-
-// displayPath：Mutagen 用空路径表示共享目录本身。
 func displayPath(p string) string {
 	if p == "" {
 		return "（整个共享目录）"

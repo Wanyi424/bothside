@@ -54,8 +54,9 @@ func (s *Server) publishOverview(v health.Overview) {
 func (s *Server) routeOverview(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/overview", s.handleOverview)
 	mux.HandleFunc("POST /api/overview/check", s.handleOverviewCheck)
-	mux.HandleFunc("POST /api/daemon/start", s.handleDaemon(false))
-	mux.HandleFunc("POST /api/daemon/restart", s.handleDaemon(true))
+	mux.HandleFunc("POST /api/daemon/start", localOnly(s.handleDaemon(false)))
+	mux.HandleFunc("POST /api/daemon/restart", localOnly(s.handleDaemon(true)))
+	mux.HandleFunc("POST /api/daemon/stop", localOnly(s.handleDaemonStop))
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +97,18 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 
 // handleOverviewCheck 是"测试连接"：按顺序逐项检测，页面实时显示过程。
 func (s *Server) handleOverviewCheck(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength != 0 {
+		var req struct {
+			ID string `json:"id"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if req.ID != "" {
+			s.testDevice(w, r, req.ID)
+			return
+		}
+	}
 	if s.opts.Health == nil {
 		writeError(w, http.StatusServiceUnavailable, "链路检测不可用")
 		return

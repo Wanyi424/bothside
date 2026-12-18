@@ -1,12 +1,18 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { AnimatePresence, motion, useIsPresent } from 'motion/react'
+import { glide } from '../pages/art'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, Copy as CopyGlyph, LoaderCircle, X, type LucideIcon } from 'lucide-react'
+import { Terminal, Check, ChevronDown, Copy as CopyGlyph, LoaderCircle, X, type LucideIcon } from 'lucide-react'
 import { faWindows } from '@fortawesome/free-brands-svg-icons/faWindows'
+import { faLinux } from '@fortawesome/free-brands-svg-icons/faLinux'
+import { faDocker } from '@fortawesome/free-brands-svg-icons/faDocker'
 import { faApple } from '@fortawesome/free-brands-svg-icons/faApple'
 import type { Side } from '../api'
 
 export function Platform({ side, size = 16 }: { side: Side; size?: number }) {
-  const [w, h, , , path] = (side === 'mac' ? faApple : faWindows).icon
+  if (side === 'ssh') return <Terminal className="platform" size={size} aria-hidden />
+  const [w, h, , , path] = ({ windows: faWindows, mac: faApple, linux: faLinux, docker: faDocker }[side] || faWindows)
+    .icon
   return (
     <svg className="platform" viewBox={`0 0 ${w} ${h}`} width={size} height={size} aria-hidden="true">
       <path d={String(path)} fill="currentColor" />
@@ -91,10 +97,39 @@ export function Segments<T extends string>({
   label: string
   disabled?: boolean
 }) {
+  const selectionId = useId()
   return (
-    <div className="segments" role="group" aria-label={label}>
+    <div
+      className="segments"
+      role="group"
+      aria-label={label}
+      onKeyDown={(e) => {
+        if (disabled || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+        e.preventDefault()
+        e.stopPropagation()
+        const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')]
+        if (!buttons.length) return
+        const at = buttons.indexOf(e.target as HTMLButtonElement)
+        const next =
+          e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? buttons.length - 1
+              : (at + buttons.length + (e.key === 'ArrowLeft' ? -1 : 1)) % buttons.length
+        buttons[next].focus({ preventScroll: true })
+        buttons[next].click()
+      }}
+    >
       {options.map(({ key, text, icon: Icon }) => (
         <button key={key} type="button" aria-pressed={key === value} disabled={disabled} onClick={() => onChange(key)}>
+          {key === value && (
+            <motion.span
+              layoutId={'segment-' + selectionId}
+              className="segment-selection"
+              aria-hidden
+              transition={{ ...glide, duration: 0.28 }}
+            />
+          )}
           {Icon && <Icon size={15} />}
           {text}
         </button>
@@ -199,7 +234,38 @@ export function Copy({
   )
 }
 
+// 连接管理、添加和测试结果在同一个原生 dialog 里切换。
+function FlowPage({ name, dir, children }: { name: string; dir: number; children: ReactNode }) {
+  const present = useIsPresent()
+  return (
+    <motion.div
+      className="flow-page"
+      inert={!present}
+      data-page={name}
+      variants={{
+        start: (d: number) => ({ opacity: 0, x: 20 * d }),
+        show: { opacity: 1, x: 0 },
+        leave: (d: number) => ({
+          opacity: 0,
+          x: -14 * d,
+          pointerEvents: 'none' as const,
+          transition: { duration: 0.13 },
+        }),
+      }}
+      custom={dir}
+      initial="start"
+      animate="show"
+      exit="leave"
+      transition={{ ...glide, duration: 0.31 }}
+    >
+      {children}
+    </motion.div>
+  )
+}
+
 type DialogProps = {
+  flow?: string
+  direction?: number
   onClose: () => void
   title: ReactNode
   label?: string
@@ -220,9 +286,12 @@ export function Dialog({
   locked,
   className = '',
   onBack,
+  flow,
+  direction = 1,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
+  const baseId = useId()
+  const titleId = baseId + '-' + (flow || 'main')
   const backdrop = useRef(false)
   const leave = () => {
     const node = ref.current
@@ -246,6 +315,36 @@ export function Dialog({
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true })
     }
   }, [])
+  useLayoutEffect(() => {
+    const shell = ref.current
+    if (!shell || !flow) return
+    const active = shell.querySelector<HTMLElement>('[data-page="' + flow + '"]')
+    if (!active) return
+    // 编辑器和连接列表随内容测量。目录选择页由自身 CSS 控制高度，在切页前保留它的实际尺寸。
+    const fit = () => {
+      const next = active.offsetHeight + 'px'
+      if (shell.style.getPropertyValue('--page-height') !== next) shell.style.setProperty('--page-height', next)
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(active)
+    active.querySelector<HTMLElement>('.dialog-title')?.focus({ preventScroll: true })
+    return () => {
+      observer.disconnect()
+    }
+  }, [flow])
+  const contents = (
+    <>
+      <div className="dialog-head">
+        <h2 className="dialog-title" id={titleId} tabIndex={-1}>
+          {title}
+        </h2>
+        {actions}
+        <IconButton label={onBack ? '返回' : '关闭'} icon={X} onClick={leave} disabled={locked} />
+      </div>
+      {children}
+    </>
+  )
   const outside = (x: number, y: number) => {
     const r = ref.current!.getBoundingClientRect()
     return x < r.left || x > r.right || y < r.top || y > r.bottom
@@ -253,6 +352,7 @@ export function Dialog({
   return createPortal(
     <dialog
       className={`dialog ${variant} ${className}`}
+      data-flow={flow}
       ref={ref}
       aria-labelledby={label ? undefined : titleId}
       aria-label={label}
@@ -268,20 +368,23 @@ export function Dialog({
         if (!locked) leave()
       }}
     >
-      <div className="dialog-head">
-        <h2 className="dialog-title" id={titleId} tabIndex={-1}>
-          {title}
-        </h2>
-        {actions}
-        <IconButton label={onBack ? '返回' : '关闭'} icon={X} onClick={leave} disabled={locked} />
-      </div>
-      {children}
+      {flow ? (
+        <AnimatePresence initial={false} mode="sync" custom={direction}>
+          <FlowPage key={flow} name={flow} dir={direction}>
+            {contents}
+          </FlowPage>
+        </AnimatePresence>
+      ) : (
+        contents
+      )}
     </dialog>,
     document.body,
   )
 }
 
 export type MenuOption = {
+  leading?: ReactNode
+  detail?: ReactNode
   text: string
   icon?: LucideIcon
   onPick: () => void
@@ -294,6 +397,8 @@ export type MenuOption = {
 export function Menu({
   label,
   icon: Icon,
+  children,
+  popupClass = '',
   items,
   active = false,
   size = 19,
@@ -301,6 +406,8 @@ export function Menu({
 }: {
   label: string
   icon: LucideIcon
+  children?: ReactNode
+  popupClass?: string
   items: MenuOption[]
   active?: boolean
   size?: number
@@ -330,7 +437,10 @@ export function Menu({
       list.style.top = top + 'px'
     }
     position()
-    list.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+    const first =
+      list.querySelector<HTMLButtonElement>('button[aria-checked="true"]:enabled') ??
+      list.querySelector<HTMLButtonElement>('button:enabled')
+    first?.focus({ preventScroll: true })
     const outside = (e: Event) => {
       if (!list.contains(e.target as Node) && !trigger.contains(e.target as Node)) dismiss()
     }
@@ -373,6 +483,7 @@ export function Menu({
           }
         }}
       >
+        {children}
         <Icon size={size} />
       </button>
       {open &&
@@ -381,7 +492,7 @@ export function Menu({
             role="menu"
             ref={panel}
             id={id}
-            className="menu"
+            className={'menu ' + popupClass}
             aria-label={label}
             onKeyDown={(e) => {
               const list = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
@@ -398,7 +509,7 @@ export function Menu({
               }
             }}
           >
-            {items.map(({ text, icon: I, onPick, danger, checked, disabled, divider, extra }) => (
+            {items.map(({ text, icon: I, onPick, danger, checked, disabled, divider, extra, leading, detail }) => (
               <div role="none" key={text}>
                 {divider && <div className="menu-divider" role="separator" />}
                 <button
@@ -413,8 +524,11 @@ export function Menu({
                     onPick()
                   }}
                 >
-                  {I && <I size={16} />}
-                  <span>{text}</span>
+                  {leading || (I && <I size={16} />)}
+                  <span>
+                    {text}
+                    {detail && <small>{detail}</small>}
+                  </span>
                   {extra}
                   {checked && <Check size={15} className="accent" />}
                 </button>

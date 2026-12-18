@@ -230,7 +230,8 @@
   border-radius: 12px;
   font-size: 13px;
   padding: 7px 7px 7px 14px;
-  max-width: calc(100% - 28px);
+  width: max-content;
+  max-width: min(540px, 100% - 28px);
   animation: appear 0.2s var(--ease);
 }
 .toast:popover-open {
@@ -313,14 +314,26 @@
   border-bottom: 1px solid var(--rule);
   min-height: 74px;
 }
+/* 保留浏览器的原生滚动行为，右侧滑块由 PageScrollbar 叠加绘制。 */
+.dialog-body,
+.menu,
+.dir-scroll,
+.rules-inner,
+.jr-sidebar,
+.jr-content,
+.jr-output,
+.jr-queue,
+.connection-list,
+.connection-panel,
+.composer.dialog.wide {
+  scrollbar-width: none;
+}
 .dialog-body {
   flex: 1 1 auto;
   min-height: 0;
   padding: 0 var(--panel-pad) 22px;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--gray-7) transparent;
 }
 .dialog-foot {
   border-top: 1px solid var(--rule);

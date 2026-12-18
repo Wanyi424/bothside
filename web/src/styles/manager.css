@@ -1,0 +1,794 @@
+/* 设备列表与右侧信息分别滚动。编辑过程仍由共用 Dialog 测量和过渡。 */
+.dialog.manager[data-flow='manager'] {
+  width: min(954px, 100% - 50px);
+  --panel-pad: 26px;
+  --index-pad: 15px;
+  --detail-pad: 28px;
+  --chosen: color-mix(in oklab, var(--accent) 22%, var(--panel));
+}
+.flow-page[data-page='manager'] {
+  height: min(624px, var(--pane-max));
+  min-height: 0;
+  overflow: hidden;
+}
+.few-connections .flow-page[data-page='manager'] {
+  height: min(540px, var(--pane-max));
+}
+.manager .flow-page[data-page='manager'] > .dialog-head {
+  min-height: 76px;
+  border-bottom: 1px solid var(--line);
+  padding-block: 16px;
+  gap: 14px;
+}
+.manager .dialog-title {
+  font-size: 20px;
+  gap: 10px;
+  white-space: nowrap;
+}
+.manager .dialog-title small {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.manager .add-connection {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+  gap: 7px;
+  border-radius: 12px;
+}
+.manager .add-connection svg {
+  width: 18px;
+  transition: transform var(--glide);
+}
+.manager .add-connection:hover svg {
+  transform: rotate(90deg);
+}
+.manager .dialog-head > .icon-btn:last-child {
+  border-radius: 50%;
+}
+.manager-frame {
+  display: grid;
+  grid-template-columns: minmax(284px, 35%) minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+.connection-index,
+.connection-workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.connection-index {
+  background: color-mix(in srgb, var(--paper) 68%, var(--panel));
+  border-right: 1px solid var(--line);
+}
+.index-tools,
+.index-bottom,
+.connection-foot,
+.connection-name .connection-meta,
+.connection-title,
+.connection-index .managed-host,
+.issue-filter,
+.this-machine,
+.connection-health,
+.host-item-meta,
+.linked-task,
+.task-destination,
+.no-related,
+.manager-blank,
+.index-empty,
+.blocked-task,
+.blocked-task span {
+  display: flex;
+  align-items: center;
+}
+.index-tools {
+  padding: 17px calc(var(--index-pad) + 3px) 10px;
+  gap: 8px;
+}
+.manager .host-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  background: var(--panel);
+  gap: 8px;
+  border-color: var(--rail);
+}
+.manager .host-search:focus-within {
+  border-color: var(--tint);
+}
+.manager .host-search input {
+  font-size: 13px;
+  height: 36px;
+}
+.manager .host-search button {
+  width: 26px;
+  height: 26px;
+}
+.issue-filter {
+  gap: 6px;
+  min-width: 49px;
+  height: 38px;
+  flex: none;
+  color: var(--warn-ink);
+  background: var(--panel);
+  border: 1px solid var(--rail);
+  padding: 0 9px;
+  justify-content: center;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.issue-filter:hover,
+.issue-filter[aria-pressed='true'] {
+  background: var(--orange-3);
+  border-color: var(--orange-8);
+}
+.connection-list,
+.connection-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scroll-padding-block: 5px;
+}
+.connection-list {
+  padding: 2px var(--index-pad) 12px;
+  overflow-anchor: none;
+}
+.manager .connection-index .managed-host:focus-visible {
+  outline-offset: -2px;
+}
+.manager .connection-list .managed-host {
+  display: flex;
+  gap: 13px;
+  padding: 12px 13px;
+  align-items: center;
+  text-align: left;
+  min-height: 66px;
+  width: 100%;
+  color: var(--ink);
+  border-radius: 13px;
+  position: relative;
+  transition:
+    background-color var(--quick),
+    color var(--quick),
+    transform var(--quick);
+}
+.connection-index .managed-host + .managed-host {
+  margin-top: 3px;
+}
+.manager .connection-list .managed-host:hover,
+.this-machine:hover,
+.linked-task:hover,
+.connection-tasks .new-host-task:hover {
+  background: var(--hover);
+}
+.manager .connection-list .managed-host:active,
+.connection-index .this-machine:active,
+.linked-task:active {
+  transform: scale(0.985);
+}
+.manager .connection-index .managed-host[aria-pressed='true'],
+.this-machine[aria-pressed='true'] {
+  background: var(--chosen);
+}
+.host-item-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  min-width: 0;
+  flex: 1;
+}
+.host-item-text b {
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 580;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+.host-item-text small {
+  font-size: 12px;
+  line-height: 1.4;
+  margin-left: 8px;
+  font-weight: 540;
+  white-space: nowrap;
+}
+.host-item-meta {
+  grid-column: 1/-1;
+  gap: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.host-item-meta > span:first-child {
+  min-width: 0;
+}
+.host-item-meta > span + span {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.host-item-meta > span + span:before {
+  content: '';
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.72;
+  margin: 0 7px;
+}
+.manager .managed-host[aria-pressed='true'] .host-item-meta {
+  color: color-mix(in srgb, var(--ink) 72%, var(--chosen));
+}
+.manager .managed-host .host-online {
+  box-shadow: 0 0 0 1.5px var(--paper);
+}
+.index-bottom {
+  padding: 9px 18px;
+  gap: 8px;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  min-height: 65px;
+}
+.this-machine {
+  color: var(--text);
+  font-size: 13.5px;
+  min-width: 0;
+  gap: 9px;
+  font-weight: 560;
+  padding: 9px 11px;
+  border-radius: 11px;
+  flex: 1;
+}
+.this-machine small {
+  color: var(--muted);
+  font-weight: 460;
+  font-size: 12px;
+}
+.connection-title {
+  gap: 15px;
+  padding: 25px var(--detail-pad) 20px;
+  flex: none;
+}
+.device-avatar {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 15px;
+  background: var(--hover);
+  color: var(--ink);
+  flex: none;
+}
+.connection-name {
+  min-width: 0;
+  flex: 1;
+}
+.connection-name h3 {
+  color: var(--ink);
+  font-size: 19px;
+  line-height: 1.36;
+  font-weight: 630;
+  letter-spacing: -0.025em;
+  word-break: keep-all;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.connection-meta {
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  row-gap: 3px;
+}
+.connection-meta .copy {
+  min-width: 0;
+  max-width: 100%;
+  gap: 6px;
+  min-height: 21px;
+  padding: 0;
+  color: var(--muted);
+}
+.connection-meta .copy code {
+  font: 500 12px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.connection-health {
+  gap: 6px;
+  color: var(--safe-ink);
+  font-weight: 540;
+}
+.connection-health:before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.manager .host-item-text .danger-text,
+.connection-health[data-state='offline'] {
+  color: var(--error-ink);
+}
+.manager .warning-text,
+.connection-health[data-state='warn'] {
+  color: var(--warn-ink);
+}
+.connection-health:after {
+  content: '';
+  width: 1px;
+  height: 12px;
+  margin-left: 4px;
+  background: var(--line);
+}
+.manager .connection-tabs {
+  flex: none;
+  margin: 0 var(--detail-pad);
+  gap: 28px;
+}
+.manager .connection-tabs button {
+  display: inline-flex;
+  gap: 6px;
+  font-size: 14px;
+  padding: 6px 0 14px;
+}
+.manager .connection-tabs .tab-mark {
+  background: var(--ink);
+}
+.connection-panel {
+  margin-top: 1px;
+  padding: 10px var(--detail-pad) 20px;
+  outline-offset: -4px;
+}
+.connection-panel:focus-visible {
+  outline: 2px solid var(--rail);
+  border-radius: 5px;
+}
+
+.linked-task {
+  width: 100%;
+  text-align: left;
+  padding: 15px 10px;
+  min-height: 72px;
+  border-radius: 12px;
+  gap: 13px;
+  min-width: 0;
+}
+.linked-task .host-emblem {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  padding: 5px;
+}
+.linked-title {
+  flex: 1;
+  min-width: 0;
+}
+.linked-title b {
+  font-size: 14px;
+  font-weight: 610;
+  color: var(--ink);
+  display: block;
+}
+.linked-path {
+  font: 12px/1.5 var(--mono);
+  color: var(--muted);
+  margin-top: 3px;
+  display: block;
+}
+.task-destination {
+  gap: 6px;
+  max-width: 24%;
+  font-size: 12px;
+  color: var(--muted);
+}
+.linked-task > small {
+  font-size: 12.5px;
+  font-weight: 525;
+  min-width: 61px;
+  text-align: right;
+  color: var(--muted);
+}
+.linked-task > small[data-kind='ok'] {
+  color: var(--safe-ink);
+}
+.linked-task > small[data-kind='active'] {
+  color: var(--tint);
+}
+.linked-task > small:is([data-kind='error'], [data-kind='warning']) {
+  color: var(--error-ink);
+}
+.linked-task > .lucide-chevron-right,
+.managed-host > .lucide-chevron-right {
+  color: var(--muted);
+}
+.connection-tasks .new-host-task {
+  margin-top: 10px;
+  min-height: 42px;
+  border-radius: 12px;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--ink);
+  width: 100%;
+  border: 1px dashed var(--rail);
+}
+.connection-tasks .new-host-task:hover {
+  border-color: var(--muted);
+}
+.no-related,
+.index-empty,
+.manager-blank {
+  flex-direction: column;
+  gap: 10px;
+  justify-content: center;
+  color: var(--muted);
+  text-align: center;
+  font-size: 13.5px;
+  min-height: 118px;
+}
+.index-empty,
+.manager-blank {
+  height: 100%;
+}
+.blocked-task {
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 13px;
+  gap: 15px;
+  border-radius: 11px;
+  background: var(--hover);
+  width: 100%;
+  margin-top: 10px;
+  color: var(--muted);
+}
+.blocked-task span {
+  gap: 5px;
+  color: var(--tint);
+}
+.manager .facts {
+  gap: 1px;
+}
+.manager .facts > div {
+  padding: 7px 2px;
+  min-height: 39px;
+  gap: 18px;
+}
+.manager .facts > div + div {
+  border-top: 1px solid var(--line);
+}
+.manager .facts dd {
+  min-width: 0;
+}
+.manager .facts .copy {
+  color: var(--ink);
+}
+.manager .facts dd code {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.connection-diagnostics .socket:first-child {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 10px;
+}
+.manager .last-check {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.connection-foot {
+  min-height: 65px;
+  border-top: 1px solid var(--line);
+  padding: 11px var(--detail-pad);
+  gap: 10px;
+  flex: none;
+}
+.connection-foot .check-time {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-right: auto;
+  white-space: nowrap;
+}
+.connection-foot .btn {
+  font-size: 13px;
+  padding-inline: 13px;
+  min-height: 36px;
+  gap: 6px;
+}
+.connection-foot .btn svg {
+  width: 16px;
+  height: 16px;
+}
+.manager .view-device-tasks {
+  color: var(--ink);
+  font-weight: 565;
+  padding-inline: 10px;
+}
+.manager .view-device-tasks:hover {
+  color: var(--tint);
+}
+@media (min-width: 761px) and (max-width: 900px) {
+  .dialog.manager[data-flow='manager'] {
+    --detail-pad: 19px;
+    --index-pad: 11px;
+    width: calc(100% - 34px);
+  }
+  .manager-frame {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+  .manager .host-search input {
+    font-size: 12.5px;
+  }
+  .manager .host-search {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .manager .connection-list .managed-host {
+    padding-inline: 10px;
+  }
+  .connection-foot {
+    gap: 5px;
+  }
+  .linked-task,
+  .connection-title {
+    gap: 9px;
+  }
+  .linked-task {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 760px) {
+  .dialog.manager[data-flow='manager'] {
+    --detail-pad: 20px;
+    --index-pad: 13px;
+    --panel-pad: 20px;
+    width: min(516px, 100% - 30px);
+    --pane-max: calc(100dvh - 36px);
+  }
+  .manager-frame {
+    display: flex;
+  }
+  .connection-index,
+  .connection-workspace {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    transition:
+      transform 0.38s var(--in),
+      opacity 0.25s var(--in);
+  }
+  .connection-index {
+    border-right: none;
+    background: transparent;
+  }
+  .manager-frame[data-detail='true'] .connection-index {
+    transform: translateX(-24%);
+    opacity: 0;
+  }
+  .manager-frame[data-detail='true'] .connection-workspace {
+    transform: translateX(-100%);
+  }
+  .manager-frame[data-detail='false'] .connection-workspace {
+    opacity: 0;
+  }
+  .manager .flow-page[data-page='manager'] > .dialog-head {
+    min-height: 66px;
+    padding-block: 12px;
+    gap: 9px;
+  }
+  .manager .dialog-title {
+    font-size: 18px;
+    gap: 7px;
+  }
+  .manager .dialog-title small {
+    font-size: 13px;
+  }
+  .manager .add-connection {
+    min-height: 36px;
+    padding-inline: 13px;
+    font-size: 13px;
+    gap: 5px;
+    border-radius: 11px;
+  }
+  .return-connections {
+    height: 34px;
+    width: 30px;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    margin-left: -8px;
+    margin-right: -5px;
+    border-radius: 9px;
+  }
+  .return-connections:hover {
+    background: var(--hover);
+  }
+  .manager .connection-list .managed-host {
+    padding-inline: 11px;
+  }
+  .connection-title {
+    padding-block: 19px 16px;
+    gap: 11px;
+  }
+  .connection-name h3 {
+    font-size: 16px;
+  }
+  .device-avatar {
+    width: 41px;
+    height: 41px;
+    border-radius: 13px;
+  }
+  .device-avatar svg {
+    width: 21px;
+  }
+  .connection-meta {
+    font-size: 12px;
+    gap: 6px;
+    row-gap: 2px;
+  }
+  .connection-meta .copy code {
+    font-size: 11.5px;
+  }
+  .manager .connection-tabs {
+    gap: 24px;
+  }
+  .manager .connection-tabs button {
+    font-size: 13.5px;
+    padding-bottom: 12px;
+  }
+  .connection-foot {
+    gap: 6px;
+  }
+  .task-destination {
+    display: none;
+  }
+  .linked-task {
+    padding-inline: 5px;
+    gap: 10px;
+  }
+  .linked-task > small {
+    min-width: 0;
+  }
+  .connection-foot .btn {
+    padding-inline: 10px;
+  }
+  .index-bottom {
+    min-height: 58px;
+    padding: 8px 16px;
+  }
+  .connection-index .host-search {
+    background: var(--field);
+  }
+  .manager .connection-index .managed-host[aria-pressed='true'] {
+    background: transparent;
+  }
+  .manager .connection-index .managed-host[aria-pressed='true']:hover {
+    background: var(--hover);
+  }
+}
+@media (max-width: 415px) {
+  .dialog.manager[data-flow='manager'] {
+    --detail-pad: 16px;
+    --panel-pad: 16px;
+    --index-pad: 10px;
+  }
+  .manager .connection-meta .copy {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .manager .connection-title {
+    align-items: flex-start;
+  }
+  .manager .connection-tabs {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .connection-foot .check-time {
+    font-size: 11.5px;
+  }
+  .manager .view-device-tasks svg {
+    display: none;
+  }
+  .connection-foot .btn,
+  .manager .view-device-tasks {
+    font-size: 12.5px;
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  .manager .connection-list .managed-host {
+    gap: 10px;
+    padding-inline: 10px;
+  }
+  .manager .dialog-title small {
+    display: none;
+  }
+}
+@media (max-width: 365px) {
+  .manager .add-connection {
+    padding-inline: 9px;
+  }
+  .manager .dialog-title {
+    font-size: 16px;
+    gap: 5px;
+  }
+  .manager .flow-page[data-page='manager'] > .dialog-head {
+    gap: 6px;
+  }
+  .connection-foot {
+    flex-wrap: wrap;
+  }
+  .connection-foot .check-time {
+    width: 100%;
+  }
+  .manager .view-device-tasks {
+    margin-left: auto;
+  }
+  .manager .connection-tabs button {
+    font-size: 12.5px;
+    gap: 4px;
+  }
+  .manager .host-search input {
+    font-size: 12px;
+  }
+  .index-tools {
+    gap: 5px;
+  }
+  .manager .host-search {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .manager .connection-list .managed-host {
+    padding-inline: 7px;
+    gap: 8px;
+  }
+  .host-item-meta {
+    font-size: 11.5px;
+  }
+  .host-item-meta > span + span:before {
+    margin: 0 4px;
+  }
+  .linked-task .host-emblem {
+    width: 32px;
+    height: 32px;
+  }
+  .connection-title .device-avatar {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  .dialog.manager[data-flow='manager'] {
+    --pane-max: calc(100dvh - 18px);
+  }
+  .manager .flow-page[data-page='manager'] > .dialog-head {
+    min-height: 48px;
+    padding-block: 7px;
+  }
+  .connection-title {
+    padding-block: 9px;
+    gap: 10px;
+  }
+  .connection-name h3 {
+    font-size: 15px;
+  }
+  .connection-foot,
+  .index-bottom {
+    min-height: 45px;
+    padding-block: 5px;
+  }
+  .manager .connection-tabs button {
+    padding: 4px 0 8px;
+  }
+}

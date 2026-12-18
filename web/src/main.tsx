@@ -23,3 +23,7 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+import './styles/devices.css'
+import './styles/deviceRail.css'
+import './styles/flows.css'
+import './styles/manager.css'

@@ -1,10 +1,15 @@
-import { ChevronDown, History, Cable, Sun, Moon, Settings, CircleAlert } from 'lucide-react'
+import { History, Sun, Moon, Settings } from 'lucide-react'
 import { flushSync } from 'react-dom'
-import { animateSingleValue, motion, AnimatePresence, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
+import {
+  animateSingleValue,
+  motion,
+  AnimatePresence,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+} from 'motion/react'
 import { useData, useUI, type Theme } from '../panel'
-import { Platform } from '../ui/controls'
-import { connection } from '../status'
-import { goTo } from '../route'
+import type { ReactNode } from 'react'
 import { batches } from '../transfers'
 
 // 双圆轻回弹，末帧准确落在目标位置。
@@ -109,54 +114,25 @@ export function Bridge({ working = false }: { working?: boolean }) {
   )
 }
 
-export function Header({ onSettings, reset, pair }: { onSettings: () => void; reset: () => void; pair: boolean }) {
-  const { session, settings, overview, ops, shares, testing, overviewError } = useData()
+export function Header({
+  onSettings,
+  reset,
+  children,
+}: {
+  onSettings: () => void
+  reset: () => void
+  children: ReactNode
+}) {
+  const { ops, shares } = useData()
   const count = ops.filter((o) => o.status === 'running').length + shares.reduce((n, v) => n + batches(v).length, 0)
   const { openActivity } = useUI()
-  const open = () => goTo({ page: 'connection' })
-  const state = testing
-    ? { kind: 'active', text: '正在测试' }
-    : overviewError
-      ? { kind: 'error', text: overviewError }
-      : connection(overview)
-  const trouble = state.kind === 'error' || state.kind === 'warning'
   return (
     <>
       <header className="bar">
         <div className="bar-inner">
           <Wordmark go={reset} />
-          <button
-            className="devices"
-            data-state={state.kind}
-            type="button"
-            onClick={open}
-            aria-haspopup="dialog"
-            aria-expanded={pair}
-            title={state.text + ' · 查看设备连接'}
-            aria-description={state.text + '，查看设备连接'}
-          >
-            <span>
-              <Platform side="windows" size={15} />
-              <span className="ellipsis">{session.hostname || 'Windows'}</span>
-            </span>
-            {trouble ? <CircleAlert size={16} className="danger-text" /> : <Bridge working={testing} />}
-            <span>
-              <Platform side="mac" size={17} />
-              <span className="ellipsis">{settings?.mac.tailscale_name || 'Mac'}</span>
-              <ChevronDown className="pair-disclosure" size={15} />
-            </span>
-          </button>
+          {children}
           <div className="nav-tools">
-            <button
-              className={'icon-btn mobile-pair' + (trouble ? ' danger-text' : '')}
-              title={state.text}
-              onClick={open}
-              aria-label="查看设备连接"
-              aria-haspopup="dialog"
-              aria-expanded={pair}
-            >
-              <Cable size={18} />
-            </button>
             <button
               type="button"
               className="history"

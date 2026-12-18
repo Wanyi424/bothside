@@ -23,12 +23,12 @@ type Mutagen interface {
 	Pause(ctx context.Context, id string) error
 	Resume(ctx context.Context, id string) error
 	Flush(ctx context.Context, id string) error
+	FlushWait(ctx context.Context, id string) error
 }
 
 // Folders 检查两边的文件夹是否存在、是否为空。
 type Folders interface {
-	LocalFolderState(dir string) (exists, empty bool, err error)
-	MacFolderState(ctx context.Context, host, dir string) (exists, empty bool, err error)
+	FolderState(ctx context.Context, device config.Device, dir string) (exists, empty bool, err error)
 }
 
 // Service 执行共享目录的各种操作。修改类操作一次只执行一个，避免互相干扰。
@@ -44,119 +44,148 @@ type Service struct {
 
 // CreateRequest 是添加共享目录时用户填写的内容。
 type CreateRequest struct {
-	Name        string   `json:"name"`
-	WindowsPath string   `json:"windowsPath"`
-	MacPath     string   `json:"macPath"`
-	IgnoreVCS   bool     `json:"ignoreVcs"`
-	Ignores     []string `json:"ignores"`
+	Name        string          `json:"name"`
+	Alpha       config.Location `json:"alpha"`
+	Beta        config.Location `json:"beta"`
+	Mode        string          `json:"mode"`
+	Confirmed   bool            `json:"confirmed"`
+	WindowsPath string          `json:"windowsPath"`
+	MacPath     string          `json:"macPath"`
+	IgnoreVCS   bool            `json:"ignoreVcs"`
+	Ignores     []string        `json:"ignores"`
 }
 
-func (r *CreateRequest) clean() {
-	r.Name = strings.TrimSpace(r.Name)
-	r.WindowsPath = CleanWindowsPath(r.WindowsPath)
-	r.MacPath = CleanMacPath(r.MacPath)
-	r.Ignores = CleanIgnores(r.Ignores)
+func (r CreateRequest) share() config.Share {
+	v := config.Share{Name: strings.TrimSpace(r.Name), Mode: r.Mode, IgnoreVCS: r.IgnoreVCS, Ignores: CleanIgnores(r.Ignores)}
+	if r.Alpha.DeviceID == "" && r.Beta.DeviceID == "" {
+		v.WindowsPath = CleanWindowsPath(r.WindowsPath)
+		v.MacPath = CleanMacPath(r.MacPath)
+	} else {
+		v.Alpha = normalize(r.Alpha)
+		v.Beta = normalize(r.Beta)
+	}
+	return v
 }
 
-// Check 是添加前检查的结果。Errors 会阻止创建；Warnings 需要用户确认后才能继续。
+func normalize(l config.Location) config.Location {
+	if l.DeviceID == config.LocalID {
+		l.Path = CleanWindowsPath(l.Path)
+	} else {
+		l.Path = CleanMacPath(l.Path)
+	}
+	return l
+}
+
 type Check struct {
 	Errors   []string `json:"errors"`
 	Warnings []string `json:"warnings"`
 }
-
-// CheckError 表示添加前检查没有通过。
 type CheckError struct{ Check Check }
 
 func (e *CheckError) Error() string { return strings.Join(e.Check.Errors, "；") }
 
-// Preflight 在添加共享目录前做检查，见 docs/design.md 第 17.3 节。
 func (s *Service) Preflight(ctx context.Context, req CreateRequest) (Check, error) {
-	req.clean()
-	check := Check{Errors: []string{}, Warnings: []string{}}
-	fail := func(format string, args ...any) { check.Errors = append(check.Errors, fmt.Sprintf(format, args...)) }
+	return s.check(ctx, req.share(), s.Store.Get())
+}
 
-	cfg := s.Store.Get()
-	if cfg.Mac.SSHAlias == "" {
-		fail("还没有完成新手向导，bothside 还不知道怎么连接 Mac")
-		return check, nil
+func (s *Service) check(ctx context.Context, share config.Share, cfg config.Config) (Check, error) {
+	result := Check{Errors: []string{}, Warnings: []string{}}
+	fail := func(f string, args ...any) { result.Errors = append(result.Errors, fmt.Sprintf(f, args...)) }
+	a, b := share.Locations()
+	left, lok := cfg.Device(a.DeviceID)
+	right, rok := cfg.Device(b.DeviceID)
+	if !lok || !rok {
+		if share.Alpha.DeviceID == "" && share.Beta.DeviceID == "" {
+			fail("找不到旧版新手向导配置的 Mac，请先添加连接")
+		} else {
+			fail("请选择已保存的设备")
+		}
+		return result, nil
+	}
+	switch share.SyncMode() {
+	case "two-way-safe", "two-way-resolved", "one-way-safe", "one-way-replica":
+	default:
+		fail("不支持的同步模式")
+		return result, nil
 	}
 	list, err := s.Mutagen.List(ctx)
 	if err != nil {
-		return check, explain("读取同步会话", err)
+		return result, explain("读取同步会话", err)
 	}
-
-	if err := CheckName(req.Name); err != nil {
+	if err := CheckName(share.Name); err != nil {
 		fail("%v", err)
-	} else if nameTaken(req.Name, list, cfg) {
-		fail("已经有名为\"%s\"的共享目录了，请换一个名称", req.Name)
+	} else if nameTaken(share.Name, list, cfg) {
+		fail("已经有名为%q的共享目录了，请换一个名称", share.Name)
 	}
-
-	winOK, macOK := false, false
-	winEmpty, macEmpty := false, false
-	if !IsWindowsAbs(req.WindowsPath) {
-		fail("请选择 Windows 上的文件夹")
-	} else if exists, empty, err := s.Folders.LocalFolderState(req.WindowsPath); err != nil {
-		fail("无法读取 Windows 文件夹 %s：%v", req.WindowsPath, err)
-	} else if !exists {
-		fail("Windows 文件夹不存在：%s", req.WindowsPath)
-	} else {
-		winOK, winEmpty = true, empty
+	if left.SameTarget(right) && intersects(left, a.Path, b.Path) {
+		fail("同一设备上的两个目录不能相同或互相包含。")
 	}
-	if !strings.HasPrefix(req.MacPath, "/") {
-		fail("请选择 Mac 上的文件夹")
-	} else if exists, empty, err := s.Folders.MacFolderState(ctx, cfg.Mac.SSHAlias, req.MacPath); err != nil {
-		fail("无法读取 Mac 文件夹 %s：%v", req.MacPath, err)
-	} else if !exists {
-		fail("Mac 文件夹不存在：%s", req.MacPath)
-	} else {
-		macOK, macEmpty = true, empty
-	}
-
-	for _, used := range usedPaths(list, cfg) {
-		if winOK && used.windows != "" && Overlaps(req.WindowsPath, used.windows, `\`) {
-			fail("Windows 文件夹和已有的共享目录\"%s\"（%s）重叠：同一个文件夹，或者一个包含另一个", used.name, used.windows)
+	used := usedPaths(list, cfg)
+	inspect := func(d config.Device, dir string) bool {
+		if strings.ContainsRune(dir, 0) || d.Method == "local" && !IsWindowsAbs(dir) || d.Method != "local" && !strings.HasPrefix(dir, "/") {
+			fail("请选择 %s 上的文件夹", d.Name)
+			return false
 		}
-		if macOK && used.mac != "" && Overlaps(req.MacPath, used.mac, "/") {
-			fail("Mac 文件夹和已有的共享目录\"%s\"（%s）重叠：同一个文件夹，或者一个包含另一个", used.name, used.mac)
+		for _, slot := range used {
+			if d.SameTarget(slot.device) && intersects(d, dir, slot.path) {
+				fail("%s 文件夹和已有的共享目录%q（%s）重叠：同一个文件夹，或者一个包含另一个", d.Name, slot.name, slot.path)
+				return false
+			}
+		}
+		exists, empty, e := s.Folders.FolderState(ctx, d, dir)
+		if e != nil {
+			fail("无法读取 %s 文件夹 %s：%v", d.Name, dir, e)
+		} else if !exists {
+			fail("%s 文件夹不存在：%s", d.Name, dir)
+		}
+		return exists && !empty
+	}
+	fullA, fullB := inspect(left, a.Path), inspect(right, b.Path)
+	if len(result.Errors) == 0 {
+		var warning string
+		switch share.SyncMode() {
+		case "one-way-replica":
+			warning = "以左侧为准，右侧的不同文件会被覆盖，多余文件会被删除。"
+		case "two-way-resolved":
+			warning = "两端出现冲突时，用左侧版本覆盖右侧，包括删除操作。"
+		case "two-way-safe":
+			if fullA && fullB {
+				warning = "两个文件夹都有内容。首次同步会合并两端内容，同名且不同的文件会保留为冲突。"
+			}
+		}
+		if warning != "" {
+			result.Warnings = append(result.Warnings, warning)
 		}
 	}
-
-	if winOK && macOK && !winEmpty && !macEmpty {
-		check.Warnings = append(check.Warnings,
-			"两边的文件夹里都已经有文件。首次同步会合并两边的内容；同名但内容不同的文件会成为冲突，需要你手动处理。")
-	}
-	return check, nil
+	return result, nil
 }
 
-// Create 添加共享目录：检查通过后新建 Mutagen 会话，再写进配置文件。
 func (s *Service) Create(ctx context.Context, req CreateRequest) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.changed()
-
 	log := ops.From(ctx)
-	req.clean()
+	share, cfg := req.share(), s.Store.Get()
 	log.Step("再次检查名称和两边的文件夹")
-	check, err := s.Preflight(ctx, req)
+	check, err := s.check(ctx, share, cfg)
 	if err != nil {
 		return err
 	}
 	if len(check.Errors) > 0 {
 		return &CheckError{Check: check}
 	}
-	share := config.Share{
-		Name:        req.Name,
-		WindowsPath: req.WindowsPath,
-		MacPath:     req.MacPath,
-		IgnoreVCS:   req.IgnoreVCS,
-		Ignores:     req.Ignores,
+	if len(check.Warnings) > 0 && !req.Confirmed && (share.Alpha.DeviceID != "" || share.SyncMode() != "two-way-safe") {
+		return errors.New("请重新检查两端目录并确认同步方式。")
 	}
-	cfg := s.Store.Get()
-	log.Step("创建同步会话（会先连接 Mac；第一次连接时 Mutagen 要在 Mac 上安装它的小助手，可能需要几十秒）")
-	if err := s.Mutagen.Create(ctx, shareSpec(share, cfg.Mac.SSHAlias, false)); err != nil {
+	spec, err := shareSpec(share, cfg)
+	if err != nil {
+		return err
+	}
+	log.Step("连接两端并创建同步会话")
+	if err := s.Mutagen.Create(ctx, spec); err != nil {
 		return explain("创建同步会话", err)
 	}
-	log.Step("写进 bothside 的配置文件")
+	log.Step("保存同步任务")
 	return s.saveShare(share)
 }
 
@@ -222,6 +251,26 @@ func (s *Service) Flush(ctx context.Context, id string) error {
 	return explainIf("立即同步", s.Mutagen.Flush(ctx, id))
 }
 
+func (s *Service) FlushWait(ctx context.Context, id string) error {
+	defer s.changed()
+	op := ops.From(ctx)
+	op.Step("请求 Mutagen 检查两端并等待本轮同步")
+	if err := s.Mutagen.FlushWait(ctx, id); err != nil {
+		return explain("同步并等待", err)
+	}
+	op.Step("读取本轮同步结果")
+	sess, err := s.find(ctx, id)
+	if err != nil {
+		return err
+	}
+	view := sessions.Views([]mutagen.Session{sess}, s.Store.Get())[0]
+	if view.State == "issues" || view.State == "halted" || view.State == "disconnected" {
+		return fmt.Errorf("检查结束，%s", view.StateText)
+	}
+	ops.Info(ctx, view.StateText)
+	return nil
+}
+
 // UpdateIgnores 修改 bothside 管理的会话的忽略规则。Mutagen 不支持修改已有会话，
 // 所以删除后按新设置重建；重建失败时按原设置恢复。
 func (s *Service) UpdateIgnores(ctx context.Context, id string, ignoreVCS bool, ignores []string) error {
@@ -237,6 +286,10 @@ func (s *Service) UpdateIgnores(ctx context.Context, id string, ignoreVCS bool, 
 	if !sess.Managed() {
 		return errors.New("这是手动创建的会话，需要先\"接管\"才能修改设置")
 	}
+	cfg := s.Store.Get()
+	if reason := sessions.AdoptBlockReason(sess, cfg); reason != "" {
+		return errors.New(reason)
+	}
 	ignores = CleanIgnores(ignores)
 	old := specFromSession(sess, sess.Labels)
 	next := old
@@ -245,7 +298,7 @@ func (s *Service) UpdateIgnores(ctx context.Context, id string, ignoreVCS bool, 
 	if err := s.replace(ctx, sess, old, next); err != nil {
 		return err
 	}
-	share := shareFromSession(sess)
+	share := shareFromSession(sess, cfg)
 	share.IgnoreVCS = ignoreVCS
 	share.Ignores = ignores
 	ops.From(ctx).Step("写进 bothside 的配置文件")
@@ -281,7 +334,7 @@ func (s *Service) Adopt(ctx context.Context, id string) error {
 		return err
 	}
 	ops.From(ctx).Step("写进 bothside 的配置文件")
-	return s.saveShare(shareFromSession(sess))
+	return s.saveShare(shareFromSession(sess, s.Store.Get()))
 }
 
 // Recreate 按配置文件重新创建一个"未运行"的共享目录。
@@ -295,8 +348,9 @@ func (s *Service) Recreate(ctx context.Context, name string) error {
 	if !ok {
 		return fmt.Errorf("配置文件里没有名为\"%s\"的共享目录", name)
 	}
-	if cfg.Mac.SSHAlias == "" {
-		return errors.New("还没有完成新手向导，bothside 还不知道怎么连接 Mac")
+	spec, err := shareSpec(share, cfg)
+	if err != nil {
+		return err
 	}
 	ops.From(ctx).Step("确认这个共享目前没有在运行")
 	list, err := s.Mutagen.List(ctx)
@@ -309,7 +363,7 @@ func (s *Service) Recreate(ctx context.Context, name string) error {
 		}
 	}
 	ops.From(ctx).Step("按配置文件创建同步会话")
-	return explainIf("重新创建同步会话", s.Mutagen.Create(ctx, shareSpec(share, cfg.Mac.SSHAlias, false)))
+	return explainIf("重新创建同步会话", s.Mutagen.Create(ctx, spec))
 }
 
 // replace 删除会话并按 next 重建；重建失败时按 old 恢复原会话。两边的文件始终不受影响。
@@ -324,7 +378,7 @@ func (s *Service) replace(ctx context.Context, sess mutagen.Session, old, next m
 		log.Step("新设置没有成功，按原来的设置恢复")
 		if rollbackErr := s.Mutagen.Create(ctx, old); rollbackErr != nil {
 			return fmt.Errorf("按新设置重建失败：%v；按原设置恢复也失败了：%v。两边的文件都没有受影响，"+
-				"可以等 Mac 能连上后，用原来的设置重新添加这个共享目录", explain("", err), explain("", rollbackErr))
+				"可以等两端连上后，用原来的设置重新添加这个共享目录", explain("", err), explain("", rollbackErr))
 		}
 		return fmt.Errorf("按新设置重建失败，已经按原设置恢复：%v", explain("", err))
 	}
@@ -369,44 +423,59 @@ func nameTaken(name string, list []mutagen.Session, cfg config.Config) bool {
 	return false
 }
 
-type usedPath struct{ name, windows, mac string }
+type usedPath struct {
+	name, path string
+	device     config.Device
+}
 
-// usedPaths 列出已经被共享的文件夹：所有会话的本机一端、连到同一台 Mac 的远程一端，以及配置文件里的共享目录。
+func intersects(d config.Device, a, b string) bool {
+	if d.Method == "local" {
+		return Overlaps(CleanWindowsPath(a), CleanWindowsPath(b), `\`)
+	}
+	a, b = CleanMacPath(a), CleanMacPath(b)
+	if d.OS == "mac" {
+		return Overlaps(a, b, "/")
+	}
+	return a == b || strings.HasPrefix(a, withSep(b, "/")) || strings.HasPrefix(b, withSep(a, "/"))
+}
+
+// 同一会话的两端可以在同一台设备，必须分别记下两条路径。
 func usedPaths(list []mutagen.Session, cfg config.Config) []usedPath {
 	var out []usedPath
 	for _, sess := range list {
-		u := usedPath{name: sess.Name}
+		name := sess.Name
+		if name == "" {
+			name = sess.Identifier
+		}
 		for _, ep := range []mutagen.Endpoint{sess.Alpha, sess.Beta} {
-			switch {
-			case ep.Protocol == "local":
-				u.windows = CleanWindowsPath(ep.Path)
-			case ep.Protocol == "ssh" && ep.Host == cfg.Mac.SSHAlias:
-				u.mac = CleanMacPath(ep.Path)
+			if d, ok := sessions.Resolve(ep, cfg); ok {
+				out = append(out, usedPath{name, ep.Path, d})
 			}
 		}
-		if u.name == "" {
-			u.name = sess.Identifier
-		}
-		out = append(out, u)
 	}
 	for _, share := range cfg.Shares {
-		out = append(out, usedPath{name: share.Name, windows: CleanWindowsPath(share.WindowsPath), mac: CleanMacPath(share.MacPath)})
+		a, b := share.Locations()
+		for _, loc := range []config.Location{a, b} {
+			if d, ok := cfg.Device(loc.DeviceID); ok {
+				out = append(out, usedPath{share.Name, loc.Path, d})
+			}
+		}
 	}
 	return out
 }
 
-// shareSpec 按配置文件里的共享目录生成新建会话的设置。
-func shareSpec(share config.Share, macAlias string, paused bool) mutagen.CreateSpec {
-	return mutagen.CreateSpec{
-		Name:      share.Name,
-		Labels:    map[string]string{mutagen.ManagedLabelKey: mutagen.ManagedLabelValue},
-		Mode:      share.SyncMode(),
-		Alpha:     share.WindowsPath,
-		Beta:      macAlias + ":" + share.MacPath,
-		IgnoreVCS: vcsFlag(share.IgnoreVCS),
-		Ignores:   share.Ignores,
-		Paused:    paused,
+func shareSpec(share config.Share, cfg config.Config) (mutagen.CreateSpec, error) {
+	a, b := share.Locations()
+	left, lok := cfg.Device(a.DeviceID)
+	right, rok := cfg.Device(b.DeviceID)
+	if !lok || !rok || a.Path == "" || b.Path == "" {
+		return mutagen.CreateSpec{}, errors.New("找不到任务原来的设备或路径，请先核对连接")
 	}
+	return mutagen.CreateSpec{
+		Name: share.Name, Labels: map[string]string{mutagen.ManagedLabelKey: mutagen.ManagedLabelValue},
+		Mode: share.SyncMode(), Alpha: left.URL(a.Path), Beta: right.URL(b.Path),
+		IgnoreVCS: vcsFlag(share.IgnoreVCS), Ignores: share.Ignores,
+	}, nil
 }
 
 // specFromSession 按现有会话生成一模一样的新建设置（标签可以替换）。
@@ -419,21 +488,23 @@ func specFromSession(sess mutagen.Session, labels map[string]string) mutagen.Cre
 		Name:      sess.Name,
 		Labels:    labels,
 		Mode:      mode,
-		Alpha:     sess.Alpha.Path,
-		Beta:      sess.Beta.Host + ":" + sess.Beta.Path,
+		Alpha:     sessions.EndpointURL(sess.Alpha),
+		Beta:      sessions.EndpointURL(sess.Beta),
 		IgnoreVCS: sess.Ignore.VCS,
 		Ignores:   sess.Ignore.Paths,
 		Paused:    sess.Paused,
 	}
 }
 
-func shareFromSession(sess mutagen.Session) config.Share {
+func shareFromSession(sess mutagen.Session, cfg config.Config) config.Share {
+	left, _ := sessions.Resolve(sess.Alpha, cfg)
+	right, _ := sessions.Resolve(sess.Beta, cfg)
 	share := config.Share{
-		Name:        sess.Name,
-		WindowsPath: sess.Alpha.Path,
-		MacPath:     sess.Beta.Path,
-		IgnoreVCS:   sess.Ignore.VCS != nil && *sess.Ignore.VCS,
-		Ignores:     append([]string{}, sess.Ignore.Paths...),
+		Name:      sess.Name,
+		Alpha:     config.Location{DeviceID: left.ID, Path: sess.Alpha.Path},
+		Beta:      config.Location{DeviceID: right.ID, Path: sess.Beta.Path},
+		IgnoreVCS: sess.Ignore.VCS != nil && *sess.Ignore.VCS,
+		Ignores:   append([]string{}, sess.Ignore.Paths...),
 	}
 	if sess.Mode != "" && sess.Mode != "two-way-safe" {
 		share.Mode = sess.Mode

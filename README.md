@@ -6,39 +6,77 @@
 </h1>
 
 <p align="center">
-  <strong>Windows 与 Mac 文件夹双向同步</strong>
+  <strong>在 Windows 上管理 Mutagen 同步任务</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.4.1/bothside-setup-0.4.1.exe"><strong>下载 Windows 版</strong></a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
+  <a href="https://github.com/Wanyi424/bothside/releases/download/v0.4.1/bothside-setup-0.4.1.exe"><strong>下载 v0.4.1 双机版</strong></a> · <a href="#快速开始">快速开始</a> · <a href="#常见问题">常见问题</a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/images/mobile-dark.png">
-    <source media="(max-width: 540px)" srcset="docs/images/mobile-light.png">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/sync-dark.png">
-    <img src="docs/images/sync-light.png" alt="bothside 控制面板，设计目录正在传输，项目文档有两个冲突，归档目录已暂停" width="100%">
-  </picture>
-</p>
+**当前源码支持多设备同步。** Windows x64 是运行 bothside 的主机。可以同步本机的两个目录，也可以连接 Mac、Linux 主机或 Docker 容器。面板直接显示 Mutagen 的会话、进度、冲突和操作日志。
 
-在 Windows 上写代码，切到 Mac 用 Xcode 编译。你在 Xcode 里改过的工程配置，也会同步回 Windows。设计稿、照片和文档都可以这样同步，文件夹各自留在原来的位置。
-
-**bothside 只装在 Windows 上**，常驻系统托盘。两台电脑都能用浏览器查看进度、排查文件冲突、测试双向 SSH 登录。关掉网页，文件照常同步。
+上方的 v0.4.1 安装包是此前的 Windows 与 Mac 双机版。要体验本页介绍的功能，请使用当前源码[构建开发版](#参与开发)。
 
 ## 快速开始
 
-当前测试版支持 **一台 Windows x64 电脑和一台 Mac**。请在两台电脑上安装 [Tailscale](https://tailscale.com/download)，用同一个账号登录。Mac 无需单独安装 bothside 或 Mutagen。
+1. 运行 bothside，打开本机面板 `http://127.0.0.1:27820/`。首次使用可直接新建同步。安装包内含 Mutagen。
+2. 先建两个空目录，例如 `D:\Work\Ideas` 和 `E:\Mirror\Ideas`。点「新建同步」，两端都选择本机，分别选择目录或粘贴绝对路径。
+3. 核对任务名称、方向和忽略规则。代码项目可以忽略 `node_modules`、`dist` 等生成目录。点击「创建同步」。
+4. 在左侧目录新建 `hello.txt`，等右侧收到后修改一行。使用默认的安全双向模式时，改动会传回左侧。
 
-### 在 Windows 上安装
+> [!IMPORTANT]
+> 删除也会同步。首次连接已有文件的目录前，请在同步范围外备份。要保留文件并解除同步，请用任务菜单里的「移除同步」。
+
+### 添加设备
+
+顶栏的设备标签筛选任务。「仅本机」只显示两个目录都在本机的任务。点「管理连接 → 添加连接」保存设备，也可以在新建任务时从任意一侧添加。
+
+| 连接方式 | 准备工作 |
+| --- | --- |
+| 已有 SSH | 在 Windows 的 `~/.ssh/config` 中选择具体的 Host 别名，确保该别名支持免密登录。 |
+| 手动填写 | 填主机、端口和登录用户。向设备管理员核对主机指纹。可沿用已有密钥，或明确开启自动配置，使用一次性登录密码安装公钥。 |
+| Tailscale | 按需安装并连接 [Tailscale](https://tailscale.com/download)，选择同一网络中的 macOS 或 Linux 主机，再配置 SSH 登录。 |
+| Docker | 选择当前 Docker 上下文中运行的 Linux 容器。容器需要支持 `sh` 和基础文件命令，并允许当前用户读写目标目录。 |
+
+Mac 在「系统设置 → 通用 → 共享」中开启[远程登录](https://support.apple.com/zh-cn/guide/mac-help/mchlp1066/mac)。两端也可以都是远程目录。传输细节见 Mutagen 的 [SSH](https://mutagen.io/documentation/transports/ssh/) 和 [Docker](https://mutagen.io/documentation/transports/docker/) 文档。
+
+### 选择同步模式
+
+| 模式 | 文件如何变化 |
+| --- | --- |
+| 安全双向（默认） | 双向同步。两端的改动冲突时保留两个版本，等待手动处理。 |
+| 双向 · 左侧优先 | 冲突时采用左侧的改动，包含删除。 |
+| 安全单向 | 从左向右同步，保留右侧的独立修改。 |
+| 单向镜像 | 右侧跟随左侧，右侧独有的文件会被删除。 |
+
+选择左侧优先或镜像时，先核对两端顺序，再确认创建。详情见 [Mutagen 同步模式](https://mutagen.io/documentation/synchronization/)。
+
+## 连接诊断
+
+在「管理连接」里按名称、地址或别名查找，或点击异常数量筛选设备。切换左侧设备时，右侧保留当前栏目。点击「测试连接」查看检测结果和操作记录。没有活动会话或检测记录的设备可能暂时显示「待检测」。
+
+- 只在 Windows 本机添加、编辑、移除连接和配置 SSH 授权。移除连接前，先处理仍引用它的任务。移除连接不会删除文件，也不会撤销既有密钥。
+- 需要远程查看时，在「设置 → 远程访问」设置密码并启用 Tailscale 面板。已登录的远程用户可查看、检测并操作保存连接上的同步任务。只向可信用户提供面板访问权限。
+- 从 Mac 回连 Windows 是独立选项。启用时可能需要 Windows 管理员确认。原双机向导保留在「管理连接」左下角的高级设置中。
+
+按 <kbd>/</kbd> 搜索任务，按 <kbd>↑</kbd> 或 <kbd>↓</kbd> 切换任务，按 <kbd>N</kbd> 新建同步。
+
+## 从双机版升级
+
+保留旧配置和原 Mutagen 会话。第一次写入新格式前，程序会把旧配置另存到 `%APPDATA%\bothside\config.yaml.v1.bak`，已有备份会保留。旧版程序无法读取格式版本 2。需要回退时，先保留当前配置，再使用旧版备份。备份只含面板配置，任务文件应另行备份。
+
+<details>
+<summary>已发布的 v0.4.1 双机版安装和连接步骤</summary>
+
+**在 Windows 上安装**
 
 [**下载 bothside v0.4.1（Windows x64）**](https://github.com/Wanyi424/bothside/releases/download/v0.4.1/bothside-setup-0.4.1.exe) · [版本说明](https://github.com/Wanyi424/bothside/releases/tag/v0.4.1) · [从源码构建](#参与开发)
 
 运行 `bothside-setup-0.4.1.exe`，安装后浏览器会自动打开控制面板，首次使用时进入设置向导。安装包已包含 Mutagen。当前版本未做 Windows 代码签名，请从本仓库的 [Releases](https://github.com/Wanyi424/bothside/releases) 下载。
 
-从旧版升级时，请先从系统托盘退出 bothside，再安装新版。安装会保留已有配置。
+安装前，请先从系统托盘退出正在运行的旧版 bothside。
 
-### 连接两台电脑
+**连接两台电脑**
 
 1. **在 Windows 上设置访问密码。** 从 Mac 打开面板时会用到它。本机默认地址为 `http://127.0.0.1:27820/`。
 2. **在 Mac 上开启远程登录。** 打开「系统设置 → 通用 → 共享 → [远程登录](https://support.apple.com/zh-cn/guide/mac-help/mchlp1066/mac)」，允许你要使用的 Mac 账户登录。
@@ -46,40 +84,16 @@
 
 在 bothside 的「设置 → 远程访问」里复制**访问地址**，用 Mac 浏览器打开并收藏。出门只带 Mac 时，让 Windows 保持开机、不要睡眠，确保 bothside 在运行，两台电脑都连着 Tailscale。
 
-## 第一次同步
+![双机版同步面板](docs/images/sync-light.png)
 
-建议先用两个空文件夹试一次。比如，把 Windows 的 `D:\Work\Ideas` 和 Mac 的 `~/Documents/Ideas` 配成一对。
-
-> [!IMPORTANT]
-> **删除也会同步。** 两边都有文件时，首次同步会合并内容，请先独立备份。想停止同步并保留两边的文件，请在目录菜单里选「移除共享」。
-
-1. 点击「共享目录」旁的 **＋**，分别选择两边的文件夹。可以直接粘贴路径，也可以在面板里新建文件夹。
-2. 确认共享名称。如果同步的是代码项目，可先在「忽略规则」里加入 `node_modules`、`dist` 等本地生成的目录。
-3. 点击「创建共享」。在 Windows 文件夹里新建 `hello.txt`，等 Mac 收到后修改一行并保存，再回到 Windows 查看变化。
-
-![添加共享时，在左右两栏分别选择 Windows 和 Mac 的 Ideas 文件夹](docs/images/add-share.png)
-
-在共享目录页，按 <kbd>/</kbd> 搜索名称或路径，按 <kbd>↑</kbd> <kbd>↓</kbd> 切换目录，按 <kbd>N</kbd> 添加共享。
-
-## 连接诊断
-
-文件能同步，Mac 却登录不了 Windows？点击顶部的设备名称，选择「测试连接」。两个方向各有一条 SSH 命令，可直接复制到对应电脑的终端。
-
-| 检查方向 | 用途 | 失败时先检查 |
-| --- | --- | --- |
-| Windows → Mac | 读写 Mac 上的共享目录 | Mac 是否在线、是否允许当前账户远程登录 |
-| Mac → Windows | 从 Mac 登录 Windows 终端 | 「连接详情」里的 Windows SSH 服务和防火墙状态 |
-
-如果 Windows 无法登录 Mac，回连测试会显示「未检测」。请先恢复 Windows 到 Mac 的连接，再重新测试。打开「活动」并选中某个步骤，就能单独查看或复制这一步的终端输出。
-
-![活动抽屉展示 Tailscale 检查、两个方向的 SSH 登录、各步耗时和终端输出](docs/images/activity.png)
+</details>
 
 ## 常见问题
 
 <details>
 <summary><strong>两台电脑改了同一个文件，哪一份会留下？</strong></summary>
 
-新建共享默认使用 Mutagen 的 [two-way-safe 模式](https://mutagen.io/documentation/synchronization/)。如果两边在同步前把同一个文件改成不同内容，两份都会保留。打开目录的「待处理」查看冲突，先把两个版本备份到共享目录之外，再将合并好的内容放到两端的同一路径。两边一致后，冲突会自动消失。
+新建任务默认使用 Mutagen 的 [two-way-safe 模式](https://mutagen.io/documentation/synchronization/)。如果两边在同步前把同一个文件改成不同内容，两份都会保留。打开目录的「待处理」查看冲突，先把两个版本备份到共享目录之外，再将合并好的内容放到两端的同一路径。两边一致后可以点「重新检查」。
 
 </details>
 
@@ -101,14 +115,14 @@
 <summary><strong>关闭网页、退出程序和卸载有什么区别？</strong></summary>
 
 - **关闭网页**只关闭控制面板，后台继续同步。
-- **从托盘退出 bothside** 会停止全部 Mutagen 同步，包括手动创建的会话。下次启动后恢复。
+- **从托盘退出 bothside** 默认让 Mutagen 继续同步。关闭「设置 → 同步服务 → 退出面板后继续同步」后，退出时将停止所有 Mutagen 会话，包括命令行创建的会话。
 - **卸载**前先从托盘退出，再到 Windows「设置 → 应用」中卸载 bothside。配置文件和 SSH 密钥会保留。
 
 </details>
 
 ## 参与开发
 
-[Go 后端](internal/server/) 提供控制面板接口和实时事件。[前端](web/) 使用 React、TypeScript 和 Vite，构建时嵌入 Windows 程序。两台设备通过 [Tailscale](https://tailscale.com/docs/how-to/connect-to-devices) 连接，由 [Mutagen](https://mutagen.io/documentation/synchronization/) 同步文件。
+[Go 后端](internal/server/) 提供控制面板接口和实时事件。[前端](web/) 使用 React、TypeScript 和 Vite，构建时嵌入 Windows 程序。文件同步由 [Mutagen](https://mutagen.io/documentation/synchronization/) 执行。
 
 在 WSL 或 Linux 下构建需要 Git、Go 1.27.5+、Node.js 24+、npm、`curl` 和 `unzip`。
 

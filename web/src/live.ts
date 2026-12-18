@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api, UNAUTHORIZED_EVENT, type OpSummary, type WizardState } from './api'
-import { clearData, overviewData, refreshActive, sessionsData } from './data'
+import { clearData, overviewData, refreshActive, sessionsData, settingsData } from './data'
 
 // 全局推送还会直接更新连接页和共享目录使用的数据。
 type LiveState = {
@@ -21,14 +21,20 @@ function reconcile() {
   if (document.visibilityState !== 'visible') return
   const prev = state
   if (!prev.connected || prev.ops?.some((op) => op.status === 'running')) {
-    void api.ops().then(({ ops }) => {
-      if (state.ops === prev.ops && fallbackTimer !== undefined) set({ ops })
-    }).catch(() => {})
+    void api
+      .ops()
+      .then(({ ops }) => {
+        if (state.ops === prev.ops && fallbackTimer !== undefined) set({ ops })
+      })
+      .catch(() => {})
   }
   if (!prev.connected || prev.wizard?.busy) {
-    void api.wizard().then((wizard) => {
-      if (state.wizard === prev.wizard && fallbackTimer !== undefined) set({ wizard })
-    }).catch(() => {})
+    void api
+      .wizard()
+      .then((wizard) => {
+        if (state.wizard === prev.wizard && fallbackTimer !== undefined) set({ wizard })
+      })
+      .catch(() => {})
   }
 }
 
@@ -51,6 +57,11 @@ export function connectLive() {
   }
   fallbackTimer ??= window.setInterval(reconcile, 3000)
   document.addEventListener('visibilitychange', reconcile)
+  es.addEventListener('settingsChanged', () => {
+    void settingsData.reload()
+    void sessionsData.reload()
+  })
+  es.addEventListener('settings', (e) => settingsData.push(JSON.parse((e as MessageEvent).data)))
   es.addEventListener('overview', (e) => overviewData.push(JSON.parse(e.data)))
   // SSE 连通后，仍要等 Mutagen 监视进程送来首份快照，才能放慢定时查询。
   es.addEventListener('sessionWatch', (e) => sessionsData.setWatchInterval(JSON.parse(e.data) ? 30000 : undefined))
@@ -109,7 +120,7 @@ export function onOpFinished(id: string, cb: (op: OpSummary) => void): (() => vo
   }
   listeners.add(check)
   check()
-  if(done)return
+  if (done) return
   return () => {
     done = true
     listeners.delete(check)

@@ -1,10 +1,13 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type CSSProperties } from 'react'
+import { useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent, type CSSProperties } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   ArrowLeftRight,
+  ArrowRightLeft,
+  ChevronDown,
+  Plus,
   Check,
   ChevronRight,
   CircleAlert,
@@ -22,10 +25,12 @@ import {
 } from 'lucide-react'
 import { baseName } from '../format'
 import { useData } from '../panel'
-import { shortPath } from '../status'
+import { displayPath, via, oneWay, osName } from '../endpoints'
 import type { Folder as FolderInfo } from '../api'
-import type { Side } from '../api'
-import { IconButton, Platform } from '../ui/controls'
+import type { Device, Mode } from '../api'
+export type Slot = 'alpha' | 'beta'
+type SwitchEndpoint = (slot: Slot, device?: Device) => void
+import { IconButton, Platform, Menu } from '../ui/controls'
 import { association, type Explorer } from './useExplorer'
 import { spring } from './art'
 
@@ -58,7 +63,15 @@ function InlineEdit({ model }: { model: Explorer }) {
         spellCheck={false}
         autoComplete="off"
         aria-label={label + (create ? ' 新文件夹名称' : ' 输入路径')}
-        placeholder={create ? '新文件夹名称' : model.side === 'mac' ? '~/Documents' : 'D:\\Work'}
+        placeholder={
+          create
+            ? '新文件夹名称'
+            : model.side === 'windows'
+              ? 'D:\\Work'
+              : model.side === 'docker'
+                ? '/app/src'
+                : '~/Documents'
+        }
         disabled={busy}
         value={draft}
         onKeyDown={(e) => inputKeys(e, model)}
@@ -77,127 +90,272 @@ function InlineEdit({ model }: { model: Explorer }) {
   )
 }
 
-function Location({ model: m, active, activate }: Omit<ExplorerProps, 'other'>) {
-  const { shares, session, settings } = useData()
+const compact = window.matchMedia('(max-width:720px)')
+const trackSize = (onChange: () => void) => {
+  compact.addEventListener('change', onChange)
+  return () => compact.removeEventListener('change', onChange)
+}
+const isCompact = () => compact.matches
+
+function Location({
+  model: m,
+  active,
+  activate,
+  slot,
+  onDevice,
+  stacked,
+}: Omit<ExplorerProps, 'other'> & { slot: Slot; onDevice: SwitchEndpoint; stacked: boolean }) {
+  const { shares, settings, session } = useData()
   const { label, side, picked } = m
-  const clash = association(picked, side, shares)
+  const clash = association(picked, m.device, shares)
   const editing = m.mode === 'path'
-  const location = shortPath(picked, settings?.mac.user)
+  const location = displayPath(picked, m.device)
   const selected = picked && !clash
   const split = location.lastIndexOf(side === 'windows' ? '\\' : '/') + 1
   const edit = () => {
     activate()
-    m.edit('path', picked || '')
+    if (!editing) m.edit('path', picked || '')
+    else document.querySelector<HTMLInputElement>('.compact-editor input')?.focus()
   }
   const pickPanel = () => {
     if (!active && window.matchMedia('(max-width:720px)').matches) activate()
     else edit()
   }
-  const host = (side === 'mac' ? settings?.mac.tailscale_name : session.hostname) || ''
+  const host = m.device.name
+  const indicator = (
+    <AnimatePresence mode="popLayout" initial={false}>
+      {(!!picked || m.busy) && (
+        <motion.span
+          key={m.busy ? 'busy' : clash ? 'warn' : 'ok'}
+          className="pick-indicator"
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ scale: 0.65, opacity: 0 }}
+          transition={spring}
+        >
+          {m.busy ? (
+            <LoaderCircle className="spin" size={15} />
+          ) : clash ? (
+            <CircleAlert size={16} />
+          ) : (
+            <Check size={14} strokeWidth={2.6} />
+          )}
+        </motion.span>
+      )}
+    </AnimatePresence>
+  )
+  const pre = slot === 'alpha' ? '左侧' : '右侧'
+  const devices = settings?.devices.filter((d) => !d.external) ?? [m.device]
   return (
     <div
-      className={'address ' + side}
+      className={'address ' + (slot === 'beta' ? 'target-right' : 'target-left')}
       data-picked={!!selected}
       data-active={active}
       data-clash={!!clash}
       data-editing={editing}
     >
-      <button
-        type="button"
+      <div
         className="address-trigger"
-        aria-pressed={active}
-        aria-description={picked || '选择文件夹'}
-        onClick={pickPanel}
-        title={picked || label + ' · ' + host}
-        disabled={m.busy && active}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) pickPanel()
+        }}
       >
-        <span className="pick-platform">
-          <Platform side={side} size={side === 'windows' ? 16 : 18} />
-          <b>{label}</b>
-          <span className="pick-host ellipsis">{host}</span>
-          <AnimatePresence mode="popLayout" initial={false}>
-            {(!!picked || m.busy) && (
-              <motion.span
-                key={m.busy ? 'busy' : clash ? 'warn' : 'ok'}
-                className="pick-indicator"
-                initial={{ scale: 0.6, opacity: 0 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ scale: 0.65, opacity: 0 }}
-                transition={spring}
+        <div className="pick-platform">
+          <Menu
+            label={pre + '切换设备 · ' + host}
+            icon={ChevronDown}
+            size={15}
+            className="endpoint-trigger"
+            popupClass="device-menu"
+            items={[
+              ...devices.map((d) => ({
+                text: d.name,
+                leading: <Platform side={d.os} />,
+                detail: [osName[d.os], via[d.method], d.unchecked ? '待检测' : !d.online ? '离线' : '']
+                  .filter(Boolean)
+                  .join(' · '),
+                checked: d.id === m.device.id,
+                disabled: !d.online,
+                onPick: () => onDevice(slot, d),
+              })),
+              ...(session.remote
+                ? []
+                : [{ text: '添加连接', divider: true, icon: Plus, onPick: () => onDevice(slot) }]),
+            ]}
+          >
+            <Platform side={side} size={side === 'mac' ? 18 : 16} />
+            <b className="endpoint-name ellipsis">
+              {m.device.id === 'local' ? (
+                <>
+                  <span className="on-desktop">{host}</span>
+                  <span className="on-mobile">本机</span>
+                </>
+              ) : (
+                host
+              )}
+            </b>
+            <span className="pick-host ellipsis">{m.device.id === 'local' ? '本机' : label}</span>
+            <span className="change-device">
+              切换<span>设备</span>
+            </span>
+          </Menu>
+          {!stacked && indicator}
+        </div>
+        <div className="path-slot">
+          <AnimatePresence mode="sync" initial={false}>
+            {editing && !stacked ? (
+              <motion.div
+                key="input"
+                className="path-layer is-input"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 3, pointerEvents: 'none' }}
+                transition={{ duration: 0.2, ease: [0.18, 0.86, 0.26, 1] }}
               >
-                {m.busy ? (
-                  <LoaderCircle className="spin" size={15} />
-                ) : clash ? (
-                  <CircleAlert size={16} />
-                ) : (
-                  <Check size={14} strokeWidth={2.6} />
-                )}
-              </motion.span>
+                <InlineEdit model={m} />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="path"
+                className="path-layer"
+                initial={{ opacity: 0, y: -3 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4, pointerEvents: 'none', transition: { duration: 0.1 } }}
+                transition={{ duration: 0.17, ease: 'easeOut', delay: 0.055 }}
+              >
+                <button
+                  type="button"
+                  className="chosen-path"
+                  aria-pressed={active}
+                  aria-label={pre + ' · ' + (picked || '选择文件夹')}
+                  title={picked || label + ' · ' + host}
+                  onClick={pickPanel}
+                  disabled={m.busy && active}
+                >
+                  {stacked && indicator}
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    <motion.span
+                      key={location || 'none'}
+                      className={'pick-value' + (picked ? '' : ' none')}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -5 }}
+                      transition={{ duration: 0.17, ease: 'easeOut' }}
+                    >
+                      {picked ? (
+                        <bdi>
+                          <span className="on-desktop">{location}</span>
+                          <span className="path-mobile">
+                            {split < location.length && <span>{location.slice(0, split)}</span>}
+                            <b>{split === location.length ? location : location.slice(split)}</b>
+                          </span>
+                        </bdi>
+                      ) : (
+                        <>
+                          <span className="on-desktop">选择或粘贴路径</span>
+                          <span className="on-mobile">选择文件夹</span>
+                        </>
+                      )}
+                    </motion.span>
+                  </AnimatePresence>
+                </button>
+                <IconButton
+                  label={label + ' 编辑路径'}
+                  icon={Pencil}
+                  className="edit-location"
+                  size={14}
+                  onClick={edit}
+                />
+              </motion.div>
             )}
           </AnimatePresence>
-        </span>
-        <span className="chosen-path">
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.span
-              key={location || 'none'}
-              className={'pick-value' + (picked ? '' : ' none')}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -5 }}
-              transition={{ duration: 0.17, ease: 'easeOut' }}
-            >
-              {picked ? (
-                <bdi>
-                  <span className="on-desktop">{location}</span>
-                  <span className="path-mobile">
-                    {split < location.length && <span>{location.slice(0, split)}</span>}
-                    <b>{split === location.length ? location : location.slice(split)}</b>
-                  </span>
-                </bdi>
-              ) : (
-                <>
-                  <span className="on-desktop">选择或粘贴路径</span>
-                  <span className="on-mobile">选择文件夹</span>
-                </>
-              )}
-            </motion.span>
-          </AnimatePresence>
-        </span>
-      </button>
-      {!editing && (
-        <IconButton label={label + ' 编辑路径'} icon={Pencil} className="edit-location" size={14} onClick={edit} />
-      )}
-      {editing && <InlineEdit model={m} />}
+        </div>
+      </div>
     </div>
   )
 }
 
 export function LocationPair({
-  win,
-  mac,
+  left,
+  right,
   side,
   setSide,
   ready,
   working,
+  onDevice,
+  mode,
+  swap,
 }: {
-  win: Explorer
-  mac: Explorer
-  side: Side
-  setSide: (s: Side) => void
+  left: Explorer
+  right: Explorer
+  side: Slot
+  setSide: (s: Slot) => void
   ready: boolean
   working: boolean
+  onDevice: SwitchEndpoint
+  mode: Mode
+  swap: () => void
 }) {
-  const count = Number(!!win.picked) + Number(!!mac.picked)
+  const count = Number(!!left.picked) + Number(!!right.picked)
+  const stacked = useSyncExternalStore(trackSize, isCompact)
+  const current = side === 'alpha' ? left : right
   return (
-    <div className="address-pair" aria-label="共享路径" data-count={count} data-linked={ready}>
-      <Location model={win} active={side === 'windows'} activate={() => setSide('windows')} />
-      <Location model={mac} active={side === 'mac'} activate={() => setSide('mac')} />
-      <div className="pair-knot" aria-hidden="true">
-        <motion.span animate={{ rotate: ready ? 180 : 0 }} transition={{ ...spring, stiffness: 245 }}>
-          {working ? <LoaderCircle size={19} className="spin" /> : <ArrowLeftRight size={20} />}
-        </motion.span>
+    <>
+      <div className="address-pair" aria-label="同步路径" data-count={count} data-linked={ready}>
+        <Location
+          slot="alpha"
+          stacked={stacked}
+          onDevice={onDevice}
+          model={left}
+          active={side === 'alpha'}
+          activate={() => setSide('alpha')}
+        />
+        <Location
+          slot="beta"
+          stacked={stacked}
+          onDevice={onDevice}
+          model={right}
+          active={side === 'beta'}
+          activate={() => setSide('beta')}
+        />
+        <button
+          type="button"
+          className="pair-knot"
+          onClick={swap}
+          aria-label="交换两端"
+          title="交换两端"
+          disabled={left.busy || right.busy || left.inEditor || right.inEditor}
+        >
+          <motion.span
+            animate={{ rotate: ready && !oneWay(mode) ? 180 : 0 }}
+            transition={{ ...spring, stiffness: 245 }}
+          >
+            {working ? (
+              <LoaderCircle size={19} className="spin" />
+            ) : oneWay(mode) ? (
+              <ArrowRight size={20} />
+            ) : (
+              <ArrowLeftRight size={20} />
+            )}
+          </motion.span>
+          <ArrowRightLeft className="knot-swap" size={19} />
+        </button>
       </div>
-    </div>
+      <AnimatePresence initial={false}>
+        {stacked && current.mode === 'path' && (
+          <motion.div
+            key={side}
+            className="compact-editor"
+            initial={{ height: 0, opacity: 0, y: -4 }}
+            animate={{ height: 'auto', opacity: 1, y: 0 }}
+            exit={{ height: 0, opacity: 0, y: -4, pointerEvents: 'none' }}
+            transition={{ duration: 0.24, ease: [0.18, 0.86, 0.26, 1] }}
+          >
+            <InlineEdit model={current} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   )
 }
 
@@ -386,12 +544,12 @@ function FolderTree({ model: m, other }: Pick<ExplorerProps, 'model' | 'other'>)
     <motion.div layoutScroll className="dir-scroll" tabIndex={-1} ref={box} aria-label={m.label + ' 目录内容'}>
       {inserting && currentIndex === -1 && input}
       {rows.map(({ item: f, level, isAncestor, isCurrent, hasChildren }) => {
-        const overlap = association(f.path, m.side, shares)
+        const overlap = association(f.path, m.device, shares)
         const chosen = f.path === m.picked
         const same = !!match && !overlap && !chosen && f.name.toLowerCase() === match
         const expanded = isAncestor || (isCurrent && !m.folded)
         const Icon = drives || /^[a-z]:$/i.test(f.name) ? HardDrive : expanded ? FolderOpen : Folder
-        const info = overlap?.label === '已共享' ? '已共享' : same ? '同名' : ''
+        const info = overlap?.label === '已同步' ? '已同步' : same ? '同名' : ''
         const depth = Math.min(level, 4)
         return (
           <motion.div
@@ -469,7 +627,7 @@ export function DirectoryPicker({ model: m, other, active, activate }: ExplorerP
   const { shares } = useData()
   const reduce = useReducedMotion()
 
-  const clash = association(m.picked, m.side, shares)
+  const clash = association(m.picked, m.device, shares)
   const { mode } = m
 
   const onKey = (e: KeyboardEvent<HTMLElement>) => {

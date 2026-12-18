@@ -52,6 +52,7 @@ type Summary struct {
 	Kind       string     `json:"kind"`
 	Title      string     `json:"title"`
 	ShareName  string     `json:"shareName,omitempty"`
+	DeviceID   string     `json:"deviceId,omitempty"`
 	Status     Status     `json:"status"`
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
@@ -85,6 +86,7 @@ type Op struct {
 
 	mu         sync.Mutex
 	shareName  string
+	deviceID   string
 	status     Status
 	startedAt  time.Time
 	finishedAt time.Time
@@ -105,6 +107,12 @@ func (o *Op) Done() <-chan struct{} { return o.done }
 
 // Cancel 取消操作。正在执行的命令会被结束。
 func (o *Op) Cancel() { o.cancel() }
+
+func (o *Op) SetDeviceID(id string) {
+	o.mu.Lock()
+	o.deviceID = id
+	o.mu.Unlock()
+}
 
 // SetShareName 关联共享目录。接管和修改规则都会更换会话编号，名称保持不变。
 // 在第一步开始前设置，随步骤一起发布。
@@ -200,7 +208,7 @@ func (o *Op) Snapshot(after int) (Snapshot, <-chan struct{}) {
 }
 
 func (o *Op) summaryLocked() Summary {
-	s := Summary{ID: o.id, Kind: o.kind, Title: o.title, ShareName: o.shareName, Status: o.status, StartedAt: o.startedAt, Error: o.err}
+	s := Summary{ID: o.id, Kind: o.kind, Title: o.title, ShareName: o.shareName, DeviceID: o.deviceID, Status: o.status, StartedAt: o.startedAt, Error: o.err}
 	if !o.finishedAt.IsZero() {
 		t := o.finishedAt
 		s.FinishedAt = &t

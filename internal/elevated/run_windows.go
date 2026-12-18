@@ -131,6 +131,15 @@ if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyConti
 }`, winsys.PSQuote(t.MacIP)))
 		add("SSH 防火墙规则：只允许 Mac 访问", err)
 	}
+	if t.SSHRule == "allow-peer" {
+		log.Step("仅为此设备添加 SSH 入站规则")
+		_, err := winsys.RunPowerShell(ctx, fmt.Sprintf(`$peer = %s
+$name = "bothside-ssh-$peer"
+if (-not (Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue)) {
+ New-NetFirewallRule -Name $name -DisplayName "bothside SSH $peer" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 22 -RemoteAddress $peer | Out-Null
+}`, winsys.PSQuote(t.MacIP)))
+		add("允许此设备访问 SSH", err)
+	}
 	if p := t.PanelRule; p != nil {
 		log.Step(fmt.Sprintf("控制面板防火墙规则：端口 %d 只允许 Mac 访问", p.Port))
 		_, err := winsys.RunPowerShell(ctx, fmt.Sprintf(

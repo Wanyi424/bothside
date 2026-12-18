@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowRight,
   ArrowLeftRight,
+  ChevronDown,
   Check,
   CircleAlert,
   CircleCheck,
@@ -12,13 +13,16 @@ import {
 } from 'lucide-react'
 import type { CreateShareRequest, ShareCheck } from '../api'
 import { errorText, useData, useUI } from '../panel'
-import { api, type Side } from '../api'
+import { api } from '../api'
 import { useOp } from '../ops/useOp'
 import { baseName } from '../format'
-import { Button, Dialog, IconButton, Platform } from '../ui/controls'
+import { Button, Dialog, IconButton, Platform, Menu } from '../ui/controls'
 import { RuleFields, type Rules } from '../ui/Rules'
 import { association, useExplorer } from './useExplorer'
-import { DirectoryPicker, LocationPair } from './DirectoryPicker'
+import type { Device, Mode } from '../api'
+import { modes, local, oneWay } from '../endpoints'
+import { useDeviceEditor } from './DeviceEditor'
+import { DirectoryPicker, LocationPair, type Slot } from './DirectoryPicker'
 import { Duration, JobView } from './JobView'
 import { glide } from './art'
 
@@ -32,18 +36,42 @@ function suggestName(path: string) {
     .replace(/-$/, '')
 }
 
-type Props = { onClose: () => void; onCreated: (name: string) => void }
+type Props = { preset: string; onClose: () => void; onCreated: (name: string) => void }
 export function AddShare(props: Props) {
   const [round, restart] = useState(0)
   return <CreateForm key={round} {...props} onAgain={() => restart((n) => n + 1)} />
 }
 
-function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => void }) {
+function CreateForm({ preset, onClose, onCreated, onAgain }: Props & { onAgain: () => void }) {
   const { run } = useUI()
-  const { shares, ops } = useData()
-  const win = useExplorer('windows')
-  const mac = useExplorer('mac')
-  const [side, setSide] = useState<Side>('windows')
+  const { shares, ops, settings } = useData()
+  const devices = settings?.devices.filter((d) => !d.external) ?? [local]
+  const machine = devices.find((d) => d.id === 'local') ?? local
+  const [first, setFirst] = useState(machine)
+  const [second, setSecond] = useState(
+    () =>
+      devices.find((d) => d.id === preset && d.online) ?? devices.find((d) => d.id !== 'local' && d.online) ?? machine,
+  )
+  const [flipped, flip] = useState(false)
+  const firstTree = useExplorer(first)
+  const secondTree = useExplorer(second)
+  const [left, right] = flipped ? [secondTree, firstTree] : [firstTree, secondTree]
+  const [mode, setMode] = useState<Mode>('two-way-safe')
+  const [side, setSide] = useState<Slot>('alpha')
+  const [adding, startConnection] = useState<Slot | null>(null)
+  const onDevice = (slot: Slot, d?: Device) => {
+    activate(slot)
+    if (!d) {
+      startConnection(slot)
+      return
+    }
+    const change = (slot === 'alpha') === flipped ? setSecond : setFirst
+    change(d)
+  }
+  const swap = () => {
+    flip(!flipped)
+    setSide(side === 'alpha' ? 'beta' : 'alpha')
+  }
   const [nameOverride, setName] = useState<string | null>(null)
   const [rules, setRules] = useState<Rules>({ ignores: [], ignoreVcs: false })
   const [draft, editRules] = useState<Rules | null>(null)
@@ -55,16 +83,17 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
   const [consent, accept] = useState<CreateShareRequest | null>(null)
   const done = useRef('')
   const nameField = useRef<HTMLInputElement>(null)
-  const suggested = suggestName(win.picked || mac.picked)
+  const suggested = suggestName(left.picked || right.picked)
   const name = nameOverride ?? suggested
   const request = useMemo<CreateShareRequest>(
     () => ({
       name: name.trim(),
-      windowsPath: win.picked,
-      macPath: mac.picked,
+      alpha: { deviceId: left.device.id, path: left.picked },
+      beta: { deviceId: right.device.id, path: right.picked },
+      mode,
       ...rules,
     }),
-    [win.picked, mac.picked, name, rules],
+    [left.device.id, left.picked, right.device.id, right.picked, mode, name, rules],
   )
   const { op, error: readError } = useOp(job)
   const summary = ops.find((o) => o.id === job)
@@ -72,12 +101,10 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
   const finished = statusOfJob === 'succeeded'
   const failed = statusOfJob === 'failed' || statusOfJob === 'canceled'
   const running = starting || (!!job && !failed && !finished)
-  const editing = win.inEditor || mac.inEditor
-  const both = !!(win.picked && mac.picked)
-  const reading = win.busy || mac.busy
-  const clashWin = association(win.picked, 'windows', shares)
-  const clashMac = association(mac.picked, 'mac', shares)
-  const clash = clashWin || clashMac
+  const editing = left.inEditor || right.inEditor
+  const both = !!(left.picked && right.picked)
+  const reading = left.busy || right.busy
+  const clash = association(left.picked, left.device, shares) || association(right.picked, right.device, shares)
   const check = result?.for === request ? result.check : null
   const needsCheck = both && !clash && !!request.name && !job
   const checking = !!(needsCheck && !check && !serverError)
@@ -94,14 +121,14 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
     !running &&
     (!warning || accepted)
   )
-  const other = side === 'windows' ? mac : win
-  const current = side === 'windows' ? win : mac
+  const other = side === 'alpha' ? right : left
+  const current = side === 'alpha' ? left : right
   const mobileNext = !!current.picked && !other.picked && !clash && !editing
   const count = rules.ignores.length + Number(rules.ignoreVcs)
   const step = job ? 'progress' : draft ? 'rules' : 'choose'
-  const activate = (s: Side) => {
+  const activate = (s: Slot) => {
     if (side !== s && window.matchMedia('(max-width:720px)').matches) {
-      const outgoing = side === 'windows' ? win : mac
+      const outgoing = side === 'alpha' ? left : right
       if (outgoing.inEditor) outgoing.cancel()
     }
     setSide(s)
@@ -136,10 +163,10 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
     setStarting(true)
     try {
       setJob(
-        await run(() => api.createShare(request), {
+        await run(() => api.createShare(request, accepted), {
           kind: 'share',
           shareName: request.name,
-          title: '添加共享「' + request.name + '」',
+          title: '新建同步「' + request.name + '」',
           quiet: true,
         }),
       )
@@ -163,8 +190,17 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
   useEffect(() => {
     if (step === 'rules') rulesPage.current?.querySelector('input')?.focus({ preventScroll: true })
   }, [step])
+  const editorPage = useDeviceEditor(!!adding, {
+    close: () => startConnection(null),
+    done: (device) => {
+      if (adding) onDevice(adding, device)
+      startConnection(null)
+    },
+    inline: true,
+  })
+  if (adding) return <Dialog {...editorPage} onBack={editorPage.onClose} />
   const title =
-    step === 'rules' ? '忽略规则' : !job ? '添加共享' : finished ? '共享已创建' : failed ? '创建失败' : '正在创建共享'
+    step === 'rules' ? '忽略规则' : !job ? '新建同步' : finished ? '同步已创建' : failed ? '创建失败' : '正在创建同步'
   const returning = () => {
     setJob('')
     setResult(null)
@@ -172,7 +208,7 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
     refresh((n) => n + 1)
   }
   const needName = both && !clash && !request.name
-  const nameError = invalid || (needName ? '请填写共享名称' : '')
+  const nameError = invalid || (needName ? '请填写任务名称' : '')
   const status = step !== 'choose' ? '' : serverError ? 'error' : nameError ? 'name' : warning ? 'warn' : ''
   return (
     <Dialog
@@ -187,16 +223,44 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
       locked={starting}
       variant="wide"
       className={'composer view-' + step}
+      flow="compose"
+      direction={-1}
       actions={
         op ? (
           <span className="compose-time">
             {running ? '已用' : '用时'} <Duration begin={op.startedAt} end={op.finishedAt} />
           </span>
         ) : step === 'choose' ? (
-          <button type="button" className="pick-rule-trigger" onClick={openRules} disabled={running}>
-            <SlidersHorizontal size={15} />
-            忽略规则{count > 0 && <b>{count}</b>}
-          </button>
+          <>
+            <Menu
+              label={'同步模式 · ' + modes[mode].title}
+              icon={ChevronDown}
+              size={14}
+              className="mode-trigger"
+              popupClass="mode-menu"
+              items={(Object.keys(modes) as Mode[]).map((key) => ({
+                text: modes[key].title,
+                detail: modes[key].detail,
+                checked: mode === key,
+                icon: oneWay(key) ? ArrowRight : ArrowLeftRight,
+                onPick: () => setMode(key),
+              }))}
+            >
+              <span>{modes[mode].title}</span>
+            </Menu>
+            <button
+              type="button"
+              className="pick-rule-trigger"
+              title="忽略规则"
+              aria-label="忽略规则"
+              onClick={openRules}
+              disabled={running}
+            >
+              <SlidersHorizontal size={15} />
+              <span>忽略规则</span>
+              {count > 0 && <b>{count}</b>}
+            </button>
+          </>
         ) : undefined
       }
     >
@@ -212,8 +276,11 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
               transition={{ ...glide, duration: 0.29 }}
             >
               <LocationPair
-                win={win}
-                mac={mac}
+                left={left}
+                right={right}
+                onDevice={onDevice}
+                swap={swap}
+                mode={mode}
                 side={side}
                 setSide={activate}
                 ready={!!check && !invalid && !clash && !editing && (!warning || accepted)}
@@ -221,12 +288,19 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
               />
               <div className="twin-browser">
                 <DirectoryPicker
-                  model={win}
-                  other={mac}
-                  active={side === 'windows'}
-                  activate={() => activate('windows')}
+                  key={flipped ? 'second' : 'first'}
+                  model={left}
+                  other={right}
+                  active={side === 'alpha'}
+                  activate={() => activate('alpha')}
                 />
-                <DirectoryPicker model={mac} other={win} active={side === 'mac'} activate={() => activate('mac')} />
+                <DirectoryPicker
+                  key={flipped ? 'first' : 'second'}
+                  model={right}
+                  other={left}
+                  active={side === 'beta'}
+                  activate={() => activate('beta')}
+                />
               </div>
               <div className="join-detail" data-visible={!!status}>
                 <div>
@@ -259,7 +333,14 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
                           onChange={(e) => accept(e.target.checked ? request : null)}
                         />
                         <span>
-                          <b>确认合并两端文件</b>　{warning}
+                          <b>
+                            {mode === 'one-way-replica'
+                              ? '确认镜像方向'
+                              : mode === 'two-way-resolved'
+                                ? '确认冲突处理方式'
+                                : '确认合并两端文件'}
+                          </b>
+                          {warning}
                         </span>
                       </label>
                     )}
@@ -268,7 +349,7 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
               </div>
               <div className="compose-bottom">
                 <div className="share-name">
-                  <label htmlFor="new-share-name">共享名称</label>
+                  <label htmlFor="new-share-name">任务名称</label>
                   <div className="pick-name-field" data-error={!!nameError}>
                     <input
                       id="new-share-name"
@@ -310,8 +391,12 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
                     取消
                   </Button>
                   {mobileNext && (
-                    <Button className="next-side" kind="primary" onClick={() => activate(other.side)}>
-                      选择 {other.label} 文件夹
+                    <Button
+                      className="next-side"
+                      kind="primary"
+                      onClick={() => activate(side === 'alpha' ? 'beta' : 'alpha')}
+                    >
+                      选择{side === 'alpha' ? '右侧' : '左侧'}目录
                       <ArrowRight size={15} />
                     </Button>
                   )}
@@ -323,7 +408,7 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
                       </>
                     ) : (
                       <>
-                        创建共享
+                        创建同步
                         <ArrowRight size={16} />
                       </>
                     )}
@@ -366,11 +451,15 @@ function CreateForm({ onClose, onCreated, onAgain }: Props & { onAgain: () => vo
               <div className="dialog-body">
                 <div className="joined-folders">
                   <b>{request.name}</b>
-                  <ArrowLeftRight size={18} />
-                  <Platform side="windows" />
-                  <code>{request.windowsPath}</code>
-                  <Platform side="mac" />
-                  <code>{request.macPath}</code>
+                  {oneWay(mode) ? <ArrowRight size={18} /> : <ArrowLeftRight size={18} />}
+                  <Platform side={left.side} />
+                  <code>
+                    {left.device.name} · {request.alpha.path}
+                  </code>
+                  <Platform side={right.side} />
+                  <code>
+                    {right.device.name} · {request.beta.path}
+                  </code>
                 </div>
                 {op ? (
                   <JobView op={op} />

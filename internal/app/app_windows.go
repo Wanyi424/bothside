@@ -94,6 +94,7 @@ func Run(opts Options) error {
 	go monitor(ctx, srv.SessionReader(), store, logger)
 
 	tray.Run(tray.Options{
+		KeepRunning: func() bool { return !store.Get().StopOnExit },
 		OnReady: func() {
 			if !opts.Background {
 				openPanel(panelURL, logger)
@@ -105,7 +106,9 @@ func Run(opts Options) error {
 			shutdownCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
 			srv.Shutdown(shutdownCtx)
 			done()
-			stopMutagen(mut, logger)
+			if store.Get().StopOnExit {
+				stopMutagen(mut, logger)
+			}
 			logger.Info("bothside 已退出")
 		},
 	})
@@ -201,11 +204,13 @@ func buildServer(opts Options, store *config.Store, mut *mutagen.Client, sshClie
 	sys := windowsSystem{}
 
 	so := server.Options{
+		Quit:        tray.RequestQuit,
 		Store:       store,
 		Static:      opts.Static,
 		Version:     opts.Version,
 		Hostname:    hostname,
 		TailscaleIP: tailscale.LocalIPv4,
+		OpenLogin:   winsys.OpenURL,
 		Logger:      logger,
 		System:      sys,
 		ConfigFile:  configFile,
@@ -217,11 +222,11 @@ func buildServer(opts Options, store *config.Store, mut *mutagen.Client, sshClie
 	if mut != nil {
 		so.Sessions, so.Daemon = mut, mut
 		wz.Daemon = mut
-		sharesSvc = &shares.Service{Store: store, Mutagen: mut, Folders: folders{ssh: sshClient}}
+		sharesSvc = &shares.Service{Store: store, Mutagen: mut, Folders: remote.Files{SSH: sshClient}}
 		so.Shares = sharesSvc
 	}
 	if sshClient != nil {
-		so.MacFS, deps.SSH, wz.SSH = sshClient, sshClient, sshClient
+		so.Files.SSH, deps.SSH, wz.SSH = sshClient, sshClient, sshClient
 	}
 	so.Health = func(ctx context.Context, lister server.SessionLister, report health.Progress) health.Overview {
 		d := deps

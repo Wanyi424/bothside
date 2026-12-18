@@ -15,7 +15,7 @@ import {
 import type { SessionView } from '../api'
 import { baseName, formatAgo, formatSize, formatTime } from '../format'
 import { useNow } from '../hooks'
-import { direction, fullPath, percentage, platform, sameFile, type FileEvent } from '../transfers'
+import { direction, fullPath, percentage, sameFile, type FileEvent } from '../transfers'
 import { Copy, Dialog, Platform } from '../ui/controls'
 import { glide, spring } from './art'
 
@@ -55,7 +55,7 @@ export function FilePaths({ v, path }: { v: SessionView; path: string }) {
         const full = fullPath(side.path, path)
         return (
           <div className="file-location" key={i}>
-            <Platform side={platform(side.label)} />
+            <Platform side={side.os} />
             <code>{full}</code>
             <Copy value={full} label={'复制 ' + side.label + ' 文件路径'} />
           </div>
@@ -147,9 +147,9 @@ export function Recent({ v, rows, more }: { v: SessionView; rows: FileEvent[]; m
                 {baseName(f.path)}
               </span>
               <span className="file-direction" aria-label={from.label + ' 到 ' + to.label}>
-                <Platform size={13} side={platform(from.label)} />
+                <Platform size={13} side={from.os} />
                 <ArrowRight size={13} />
-                <Platform size={13} side={platform(to.label)} />
+                <Platform size={13} side={to.os} />
               </span>
               <span className="file-size">{sizeText(f, false)}</span>
               <time title={live ? sizeText(f, true) : formatTime(f.seen)}>

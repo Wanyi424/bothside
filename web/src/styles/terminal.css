@@ -115,8 +115,6 @@
 .jr-output {
   position: absolute;
   inset: 0;
-  scrollbar-gutter: stable;
-  scrollbar-color: var(--slate-7) var(--screen);
   padding-block: 12px;
   outline-offset: -3px;
   font: 450 12.5px/1.8 var(--mono);

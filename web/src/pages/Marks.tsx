@@ -43,9 +43,9 @@ const keys = Object.keys(categories) as Category[]
 
 // 只用应用可提供的名称与路径做建议。路径从末级向上找，名称和末级目录优先。
 export function infer(v: SessionView): Category {
-  const win = v.alpha.path.split(/[\\/]/).filter(Boolean).reverse()
-  const mac = v.beta.path.split('/').filter(Boolean).reverse()
-  for (const part of [v.name, win[0], mac[0], win[1], mac[1]]) {
+  const left = v.alpha.path.split(/[\\/]/).filter(Boolean).reverse()
+  const right = v.beta.path.split(/[\\/]/).filter(Boolean).reverse()
+  for (const part of [v.name, left[0], right[0], left[1], right[1]]) {
     if (!part) continue
     const match = keys.find((k) => k !== 'folder' && categories[k].match.test(part))
     if (match) return match

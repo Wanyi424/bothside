@@ -31,7 +31,8 @@ type Options struct {
 	// OnOpen 在用户要打开控制面板时调用（左键单击图标，或点菜单）。
 	OnOpen func()
 	// OnQuit 在用户确认退出后调用，返回后托盘随即退出。
-	OnQuit func()
+	OnQuit      func()
+	KeepRunning func() bool
 }
 
 const quitMessage = `退出 bothside 会停止全部同步，包括手动创建的同步会话。
@@ -41,6 +42,16 @@ const quitMessage = `退出 bothside 会停止全部同步，包括手动创建�
 Windows 的 SSH 服务不会停止，Mac 仍然可以登录这台电脑。
 
 确定要退出吗？`
+
+var exitRequested = make(chan struct{}, 1)
+
+// RequestQuit 由本机面板确认退出后调用，和托盘共用退出流程。
+func RequestQuit() {
+	select {
+	case exitRequested <- struct{}{}:
+	default:
+	}
+}
 
 var (
 	icons = [...][]byte{
@@ -103,13 +114,21 @@ func onReady(opts Options) {
 			select {
 			case <-open.ClickedCh:
 				opts.OnOpen()
+				continue
 			case <-quit.ClickedCh:
-				if winsys.Confirm("退出 bothside", quitMessage) {
-					opts.OnQuit()
-					systray.Quit()
-					return
+				message := quitMessage
+				if opts.KeepRunning() {
+					message = "退出面板后，Mutagen 会继续在后台同步。确定退出 bothside 吗？"
 				}
+				if !winsys.Confirm("退出 bothside", message) {
+					continue
+				}
+			case <-exitRequested:
 			}
+
+			opts.OnQuit()
+			systray.Quit()
+			return
 		}
 	}()
 
